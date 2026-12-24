@@ -53,7 +53,9 @@ def walk(emulator: Emulator, *path: tuple[Button, int]) -> None:
         for _ in range(tiles):
             before = position(emulator)
             # The first press may only turn the player.
-            press_until(emulator, direction, lambda: position(emulator) != before, limit=20)
+            press_until(
+                emulator, direction, lambda before=before: position(emulator) != before, limit=20
+            )
             if position(emulator)[0] != before[0]:
                 emulator.wait(90)  # map transition, and the step out of a door
 

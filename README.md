@@ -8,7 +8,7 @@ Install [uv](https://docs.astral.sh/uv/), then:
 uv run bootstrap
 ```
 
-This installs the dependencies, looks for your Pokémon Red ROM in the usual folders
+This installs the dependencies and the pre-commit hook, looks for your Pokémon Red ROM in the usual folders
 (Downloads, Desktop, Documents, Games, ROMs), checks its SHA-1, copies it to `roms/`,
 and runs the tests. If the ROM is somewhere else:
 
@@ -50,6 +50,12 @@ uv run play --state artifacts/charmander_18524.state
 
 Arrow keys, `A` = A, `S` = B, `Return` = Start, `Backspace` = Select.
 `Z` saves an emulator state and `X` loads it.
+
+## Lint
+
+[Ruff](https://docs.astral.sh/ruff/) runs on staged files before each commit, using its
+default rules. It fixes what it can; if it changes a file, stage it and commit again.
+To check everything: `uv run ruff check`.
 
 ## Code
 

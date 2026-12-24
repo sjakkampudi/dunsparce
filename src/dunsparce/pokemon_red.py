@@ -3,8 +3,8 @@
 import hashlib
 from pathlib import Path
 
-from pydantic import BaseModel, computed_field
 from pyboy import PyBoy
+from pydantic import BaseModel, computed_field
 
 ROM_SHA1 = "ea9bcae617fdf159b045185467ae58b2e4a48b9a"  # USA/Europe, from pret/pokered
 ROM_SIZE = 1024 * 1024

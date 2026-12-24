@@ -56,19 +56,24 @@ def install_rom(given: Path | None, home: Path, destination: Path) -> bool:
     return True
 
 
+def run_module(*args: str) -> int:
+    return subprocess.run([sys.executable, "-m", *args], cwd=ROOT, check=False).returncode
+
+
 def bootstrap() -> None:
-    parser = argparse.ArgumentParser(description="Find your Pokémon Red ROM, then run the tests.")
+    parser = argparse.ArgumentParser(description="Install the git hook, find your ROM and run the tests.")
     parser.add_argument("--rom", type=Path, help="path to your ROM, if it isn't found")
     args = parser.parse_args()
 
     found = install_rom(args.rom, Path.home(), ROM_PATH)
-    tests = subprocess.run([sys.executable, "-m", "pytest", "-q"], cwd=ROOT).returncode
+    hook = run_module("pre_commit", "install") if (ROOT / ".git").exists() else 0
+    tests = run_module("pytest", "-q")
     if not found:
         print(
             "\nROM: not found. Dump it from your own cartridge, then run:\n"
             "  uv run bootstrap --rom path/to/red.gb"
         )
-    raise SystemExit(tests or not found)
+    raise SystemExit(hook or tests or not found)
 
 
 def require_rom() -> None:
