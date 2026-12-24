@@ -1,6 +1,9 @@
 from pathlib import Path
 
-from dunsparce.pokemon_red import REDS_HOUSE_2F, Pokemon, is_rom, read_state
+from dunsparce.cli import ROM_PATH
+from dunsparce.hunt import attempts, replay
+from dunsparce.pokemon_red import Pokemon, is_rom, read_state
+from dunsparce.starter import REDS_HOUSE_2F, new_game
 
 SCREENSHOT = Path(__file__).parents[1] / "artifacts" / "new_game.png"
 
@@ -35,21 +38,23 @@ def test_is_rom_rejects_other_files(cartridge):
 
 
 def test_new_game_on_the_real_rom(red):
-    """Needs the ROM. Plays the intro, then checks memory reads and that input moves the player."""
-    red.pyboy.game_wrapper.start_game(timer_div=0)
-    start = read_state(red.pyboy)
+    """Needs the ROM. Plays the intro and takes the first step in the bedroom."""
+    new_game(red)
     SCREENSHOT.parent.mkdir(exist_ok=True)
     SCREENSHOT.write_bytes(red.screenshot())
 
-    assert start.map_id == REDS_HOUSE_2F
-    assert start.party == []
+    state = read_state(red.pyboy)
+    assert (state.map_id, state.x, state.y) == (REDS_HOUSE_2F, 4, 6)
+    assert state.party == []
 
-    state = red.snapshot()
-    moved = set()
-    for direction in ("up", "down", "left", "right"):
-        red.restore(state)
-        for _ in range(2):  # the first press may only turn the player
-            red.press(direction, hold=16, frames=40)
-        now = read_state(red.pyboy)
-        moved.add((now.x - start.x, now.y - start.y))
-    assert moved - {(0, 0)}, "no direction moved the player"
+
+def test_known_shiny_replays_from_power_on(red):
+    """Found by `uv run hunt charmander`. Fails if input timing or PyBoy's emulation changes."""
+    mon = replay(red, "charmander", 18524)
+    assert (mon.level, mon.dvs, mon.shiny) == (5, 0x6AAA, True)
+
+
+def test_search_agrees_with_replay(red):
+    wait, found = list(attempts(ROM_PATH, "squirtle", limit=4, workers=1))[-1]
+    assert wait == 3
+    assert replay(red, "squirtle", wait) == found

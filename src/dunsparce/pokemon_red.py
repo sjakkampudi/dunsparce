@@ -14,8 +14,6 @@ CURRENT_MAP = 0xD35E
 PLAYER_Y = 0xD361
 PLAYER_X = 0xD362
 
-REDS_HOUSE_2F = 0x26
-
 
 def is_rom(path: Path) -> bool:
     return (

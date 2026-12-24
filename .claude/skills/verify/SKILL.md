@@ -6,9 +6,10 @@ description: Verify a change to dunsparce works. Use after editing emulator, gam
 # Verify
 
 1. Run `uv run pytest`.
-2. Read the skip summary. If `test_new_game_on_the_real_rom` was skipped, nothing has been checked against Pokémon Red. Run `uv run bootstrap`; if it finds no ROM, ask the developer for theirs (`--rom path`). Never download one.
+2. Read the skip summary. If the ROM tests were skipped, nothing has been checked against Pokémon Red. Run `uv run bootstrap`; if it finds no ROM, ask the developer for theirs (`--rom path`). Never download one.
 3. With the ROM, look at `artifacts/new_game.png`. It should show the player in the bedroom. RAM assertions can pass on a wrong screen.
-4. For a change in game behaviour, drive the game through that behaviour with `Emulator` and check both `read_state` and a `screenshot()`. Add it as a test using the `red` fixture.
+4. If `test_known_shiny_replays_from_power_on` fails, input timing or emulation changed. If that was intended, rerun `uv run hunt charmander` (minutes) and update the wait in the test and the README. Do not just delete it.
+5. For a change in game behaviour, drive the game through that behaviour with `Emulator` and check both `read_state` and a `screenshot()`. Add it as a test using the `red` fixture.
 
 Report which of these ran. "Tests pass" with ROM tests skipped means "passes without the game".
 
