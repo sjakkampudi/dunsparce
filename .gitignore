@@ -7,3 +7,5 @@ __pycache__/
 *.ram
 *.rtc
 *.state
+/roms/
+/artifacts/
