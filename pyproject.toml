@@ -1,0 +1,8 @@
+[project]
+name = "dunsparce"
+version = "0.1.0"
+description = "Learning PyBoy with Pokémon Red"
+requires-python = ">=3.12"
+dependencies = [
+    "pyboy>=2.9.1",
+]

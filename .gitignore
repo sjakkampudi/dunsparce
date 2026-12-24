@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+
+# ROMs and emulator saves: never commit
+*.gb
+*.gbc
+*.ram
+*.rtc
+*.state
