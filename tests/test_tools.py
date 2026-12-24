@@ -15,7 +15,9 @@ def run(emulator, *calls):
             return ModelResponse([ToolCallPart(name, args) for name, args in calls])
         return ModelResponse([TextPart("done")])
 
-    agent = Agent(FunctionModel(model), deps_type=Emulator, toolsets=[emulator_tools, red_tools])
+    agent = Agent(
+        FunctionModel(model), deps_type=Emulator, toolsets=[emulator_tools, red_tools]
+    )
     messages = agent.run_sync("go", deps=emulator).all_messages()
     return messages[2].parts
 
@@ -31,7 +33,12 @@ def test_tools_drive_the_emulator_in_order(emulator):
         ("read_game_state", {}),
     )
     results = [p.content for p in parts if isinstance(p, ToolReturnPart)]
-    assert results[:4] == ["Saved 'start'", "Pressed a, b", "Waited 10 frames", "Loaded 'start'"]
+    assert results[:4] == [
+        "Saved 'start'",
+        "Pressed a, b",
+        "Waited 10 frames",
+        "Loaded 'start'",
+    ]
     assert isinstance(results[4], GameState)
     assert emulator.snapshot() == before
 

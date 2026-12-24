@@ -39,7 +39,9 @@ def install_rom(given: Path | None, home: Path, destination: Path) -> bool:
     """Copy a verified ROM to `destination`. Returns False if none was found."""
     if given:
         if not pokemon_red.is_rom(given):
-            raise SystemExit(f"{given} is not the USA/Europe Pokémon Red ROM (SHA-1 mismatch).")
+            raise SystemExit(
+                f"{given} is not the USA/Europe Pokémon Red ROM (SHA-1 mismatch)."
+            )
         source = given
     elif pokemon_red.is_rom(destination):
         print(f"ROM: ready at {destination}")
@@ -57,11 +59,15 @@ def install_rom(given: Path | None, home: Path, destination: Path) -> bool:
 
 
 def run_module(*args: str) -> int:
-    return subprocess.run([sys.executable, "-m", *args], cwd=ROOT, check=False).returncode
+    return subprocess.run(
+        [sys.executable, "-m", *args], cwd=ROOT, check=False
+    ).returncode
 
 
 def bootstrap() -> None:
-    parser = argparse.ArgumentParser(description="Install the git hook, find your ROM and run the tests.")
+    parser = argparse.ArgumentParser(
+        description="Install the git hook, find your ROM and run the tests."
+    )
     parser.add_argument("--rom", type=Path, help="path to your ROM, if it isn't found")
     args = parser.parse_args()
 
@@ -82,9 +88,13 @@ def require_rom() -> None:
 
 
 def hunt() -> None:
-    parser = argparse.ArgumentParser(description="Find a starter that would be shiny in Gen 2.")
+    parser = argparse.ArgumentParser(
+        description="Find a starter that would be shiny in Gen 2."
+    )
     parser.add_argument("starter", choices=STARTERS)
-    parser.add_argument("--wait", type=int, help="replay this wait instead of searching")
+    parser.add_argument(
+        "--wait", type=int, help="replay this wait instead of searching"
+    )
     parser.add_argument("--limit", type=int, default=100_000, help="waits to try")
     parser.add_argument("--workers", type=int, default=os.cpu_count())
     args = parser.parse_args()
@@ -97,14 +107,20 @@ def hunt() -> None:
     with Emulator(ROM_PATH) as emulator:
         mon = replay(emulator, args.starter, wait)
         if args.wait is None and not mon.shiny:
-            raise SystemExit(f"wait {wait} did not replay from power-on: got DVs {mon.dvs:04X}")
+            raise SystemExit(
+                f"wait {wait} did not replay from power-on: got DVs {mon.dvs:04X}"
+            )
         emulator.wait(60)
         ARTIFACTS.mkdir(exist_ok=True)
         path = ARTIFACTS / f"{args.starter}_{wait}"
         path.with_suffix(".state").write_bytes(emulator.snapshot())
         path.with_suffix(".png").write_bytes(emulator.screenshot())
-    print(f"{args.starter}, wait {wait}: DVs {mon.dvs:04X}, {'SHINY' if mon.shiny else 'not shiny'}")
-    print(f"Replayed from power-on. To play on: uv run play --state {path.with_suffix('.state')}")
+    print(
+        f"{args.starter}, wait {wait}: DVs {mon.dvs:04X}, {'SHINY' if mon.shiny else 'not shiny'}"
+    )
+    print(
+        f"Replayed from power-on. To play on: uv run play --state {path.with_suffix('.state')}"
+    )
 
 
 def search(starter: Starter, limit: int, workers: int) -> int:
@@ -113,7 +129,9 @@ def search(starter: Starter, limit: int, workers: int) -> int:
             return wait
         if wait % 1000 == 999:
             print(f"{wait + 1} tried", flush=True)
-    raise SystemExit(f"No shiny in {limit} waits. Raise --limit or try another starter.")
+    raise SystemExit(
+        f"No shiny in {limit} waits. Raise --limit or try another starter."
+    )
 
 
 def play() -> None:

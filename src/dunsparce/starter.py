@@ -54,7 +54,10 @@ def walk(emulator: Emulator, *path: tuple[Button, int]) -> None:
             before = position(emulator)
             # The first press may only turn the player.
             press_until(
-                emulator, direction, lambda before=before: position(emulator) != before, limit=20
+                emulator,
+                direction,
+                lambda before=before: position(emulator) != before,
+                limit=20,
             )
             if position(emulator)[0] != before[0]:
                 emulator.wait(90)  # map transition, and the step out of a door
@@ -78,7 +81,9 @@ def new_game(emulator: Emulator) -> None:
     press_until(emulator, "start", lambda: on_window(pyboy, "GAME"))
     emulator.press("a", frames=100)
     for _ in ("player", "rival"):
-        press_until(emulator, "b", lambda: on_window(pyboy, "JACK") or on_window(pyboy, "JOHN"))
+        press_until(
+            emulator, "b", lambda: on_window(pyboy, "JACK") or on_window(pyboy, "JOHN")
+        )
         emulator.press("down")
         emulator.press("a", frames=100)
     dismiss_text_then_step(emulator, "right")

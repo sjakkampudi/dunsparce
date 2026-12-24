@@ -33,7 +33,9 @@ def _try_chunk(first: int) -> list[Pokemon]:
     return results
 
 
-def attempts(rom: Path, starter: Starter, limit: int, workers: int) -> Iterator[tuple[int, Pokemon]]:
+def attempts(
+    rom: Path, starter: Starter, limit: int, workers: int
+) -> Iterator[tuple[int, Pokemon]]:
     """Yield (wait, starter) in order of wait, for every wait below `limit`."""
     with Emulator(rom) as emulator:
         go_to_nickname_prompt(emulator, starter)

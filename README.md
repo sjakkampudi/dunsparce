@@ -51,11 +51,15 @@ uv run play --state artifacts/charmander_18524.state
 Arrow keys, `A` = A, `S` = B, `Return` = Start, `Backspace` = Select.
 `Z` saves an emulator state and `X` loads it.
 
-## Lint
+## Lint and CI
 
-[Ruff](https://docs.astral.sh/ruff/) runs on staged files before each commit, using its
-default rules. It fixes what it can; if it changes a file, stage it and commit again.
-To check everything: `uv run ruff check`.
+[Ruff](https://docs.astral.sh/ruff/) lints staged files with its default rules and formats
+them before each commit. If it changes a file, stage it and commit again. To check
+everything: `uv run ruff check` and `uv run ruff format --check`.
+
+GitHub Actions runs both, plus the tests, on every push and pull request. It has no ROM,
+so the tests that need the real game are skipped there: run `uv run pytest` locally with
+your ROM before merging.
 
 ## Code
 

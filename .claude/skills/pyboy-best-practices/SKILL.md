@@ -23,11 +23,13 @@ from pyboy import PyBoy
 
 BUTTONS = ("a", "b", "start", "select", "up", "down", "left", "right")
 
+
 def make(rom, **kwargs):
     """Headless instance, unlimited speed."""
     pyboy = PyBoy(str(rom), window="null", sound_emulated=False, **kwargs)
     pyboy.set_emulation_speed(0)
     return pyboy
+
 
 def step(pyboy, button=None, hold=8, frames=24, render=False):
     """Press, hold, release and let the game react. Ends settled."""
@@ -38,11 +40,13 @@ def step(pyboy, button=None, hold=8, frames=24, render=False):
     if not pyboy.tick(frames, render, False):
         raise RuntimeError("emulator quit")
 
+
 def snapshot(pyboy):
     """Call only when settled."""
     buf = io.BytesIO()
     pyboy.save_state(buf)
     return buf.getvalue()
+
 
 def restore(pyboy, state):
     pyboy.load_state(io.BytesIO(state))
@@ -156,9 +160,11 @@ import multiprocessing as mp
 
 _pyboy = _state = None
 
+
 def init_worker(rom, state):
     global _pyboy, _state
     _pyboy, _state = make(rom), state
+
 
 def attempt(wait):
     restore(_pyboy, _state)
@@ -166,6 +172,7 @@ def attempt(wait):
         _pyboy.tick(wait, False, False)
     step(_pyboy, "a")
     return wait, _pyboy.memory[0xD000]  # replace with the result you need
+
 
 def search(rom, state, waits, workers):
     ctx = mp.get_context("spawn")
