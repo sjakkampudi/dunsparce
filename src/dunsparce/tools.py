@@ -3,12 +3,13 @@
     agent = Agent(model, deps_type=Emulator, toolsets=[emulator_tools, red_tools])
     agent.run_sync("...", deps=emulator)
 
-`emulator_tools` works with any game and shows only what a player sees.
-`red_tools` reads Pokémon Red's memory, so leave it out for screenshot-only runs.
+`emulator_tools` works with any game.
+`red_tools` reads Pokémon Red's memory, so leave it out for pixel-only runs.
 
 Tools are async so they run on the event loop's thread, and sequential so that
 parallel tool calls cannot interleave inputs: a PyBoy instance is not thread-safe.
-Every tool that changes the game returns the screen, which saves a model call per move.
+Every tool that changes the game returns a view of it, which saves a model call per move.
+The view is a screenshot, or text if `emulator.describe` is set.
 """
 
 import io
@@ -27,7 +28,13 @@ red_tools = FunctionToolset[Emulator](sequential=True, max_retries=3)
 SCREEN_SCALE = 3  # 160x144 pixels is small for a vision model to read
 
 
-def view(emulator: Emulator) -> BinaryContent:
+def view(emulator: Emulator) -> str | BinaryContent:
+    if emulator.describe:
+        return emulator.describe(emulator.pyboy)
+    return enlarged_screenshot(emulator)
+
+
+def enlarged_screenshot(emulator: Emulator) -> BinaryContent:
     screen = Image.open(io.BytesIO(emulator.screenshot()))
     size = (screen.width * SCREEN_SCALE, screen.height * SCREEN_SCALE)
     buffer = io.BytesIO()
@@ -59,8 +66,8 @@ async def wait(
 
 @emulator_tools.tool
 async def screenshot(ctx: RunContext[Emulator]) -> BinaryContent:
-    """See the current screen."""
-    return view(ctx.deps)
+    """See the current screen as an image."""
+    return enlarged_screenshot(ctx.deps)
 
 
 @emulator_tools.tool

@@ -48,8 +48,23 @@ export ANTHROPIC_API_KEY=...   # or put it in .env and use: uv run --env-file .e
 uv run agent
 ```
 
-The model starts in the bedroom and has to reach Oak's lab. It sees only screenshots;
-`--ram` also lets it read map, position and party from memory. The run ends when the game's
+The model starts in the bedroom and has to reach Oak's lab. It sees a small
+text map of the squares around it, plus any text on screen, built from the game's memory:
+
+```
+Pallet Town, x=12 y=6, facing up
+..........
+....####..
+....####..
+...##D##..
+....@.....
+..........
+..######..
+..######..
+..######..
+```
+
+`--view screen` gives it screenshots only, as a person would see the game. The run ends when the game's
 memory says the player is in the lab, whatever the model claims, or when it hits
 `--max-steps` (100 model calls) or `--max-cost` ($1). The cost cap is checked between
 calls, so the last one can go slightly over, and it cannot work for a model Pydantic AI
@@ -85,6 +100,7 @@ your ROM before merging.
 | --- | --- |
 | `emulator.py` | Headless PyBoy wrapper for any game: input, snapshots, screenshots |
 | `pokemon_red.py` | Pokémon Red's memory map, `read_state` and the shiny check |
+| `red_view.py` | Describes the screen as text: a map of the squares in view, or the dialogue |
 | `tools.py` | [Pydantic AI](https://ai.pydantic.dev) toolsets built on the two above |
 | `starter.py` | Scripted route from power-on to a starter's nickname prompt |
 | `hunt.py` | Parallel search over wait times, and replay |

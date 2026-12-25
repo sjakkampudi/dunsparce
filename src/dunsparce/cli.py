@@ -10,12 +10,13 @@ from collections.abc import Iterator
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import get_args
 
 from pyboy import PyBoy
 from pydantic_ai.exceptions import ModelHTTPError, UserError
 
 from dunsparce import pokemon_red
-from dunsparce.agent import DEFAULT_MODEL, play_to_lab, save_run
+from dunsparce.agent import DEFAULT_MODEL, View, play_to_lab, save_run
 from dunsparce.emulator import Emulator
 from dunsparce.hunt import attempts, replay
 from dunsparce.starter import STARTERS, Starter, new_game
@@ -144,7 +145,12 @@ def agent() -> None:
         description="Let a model play from the bedroom to Oak's lab."
     )
     parser.add_argument("--model", default=DEFAULT_MODEL, help="provider:model")
-    parser.add_argument("--ram", action="store_true", help="let it read game memory")
+    parser.add_argument(
+        "--view",
+        choices=get_args(View),
+        default="text",
+        help="what it sees: a text map from game memory, or screenshots only",
+    )
     parser.add_argument("--max-steps", type=int, default=100, help="model calls")
     parser.add_argument("--max-cost", type=Decimal, default=Decimal(1), help="in USD")
     args = parser.parse_args()
@@ -157,7 +163,7 @@ def agent() -> None:
                 play_to_lab(
                     emulator,
                     args.model,
-                    ram=args.ram,
+                    view=args.view,
                     max_steps=args.max_steps,
                     max_cost=args.max_cost,
                 )

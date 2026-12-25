@@ -1,6 +1,7 @@
 import asyncio
 
 import pytest
+from pydantic_ai import BinaryContent
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
@@ -17,6 +18,7 @@ ROUTE = [
 
 def play(emulator, respond, **kwargs):
     lines = []
+    kwargs.setdefault("view", "screen")
     result = asyncio.run(
         play_to_lab(emulator, FunctionModel(respond), log=lines.append, **kwargs)
     )
@@ -44,7 +46,7 @@ def test_scripted_player_reaches_the_lab_using_only_the_tools(red, tmp_path):
         last[0] = now
         return press(steps[0] if steps else "b")
 
-    result, lines = play(red, respond, max_steps=200)
+    result, lines = play(red, respond, max_steps=200, view="text")
 
     assert result.reached, (result.reason, position(red), steps)
     assert position(red)[0] == OAKS_LAB
@@ -67,16 +69,15 @@ def test_stops_at_the_step_limit(emulator):
     assert result.usage.requests == 3
 
 
-def test_memory_tools_are_opt_in(emulator):
-    offered = []
-
-    def respond(messages, info):
-        offered.append({tool.name for tool in info.function_tools})
-        return ModelResponse([TextPart("done")])
-
-    play(emulator, respond)
-    play(emulator, respond, ram=True)
-    assert offered[1] - offered[0] == {"read_game_state"}
+@pytest.mark.parametrize("view", ["text", "screen"])
+def test_moves_return_the_chosen_view(red, view):
+    new_game(red)
+    result, _ = play(red, lambda messages, info: press("up"), max_steps=1, view=view)
+    start = result.messages[0].parts[-1].content[1]
+    assert isinstance(start, str if view == "text" else BinaryContent)
+    (part,) = result.messages[-1].parts
+    seen = part.content[1]
+    assert isinstance(seen, str if view == "text" else BinaryContent)
 
 
 def test_an_api_error_keeps_the_run_so_far(emulator):

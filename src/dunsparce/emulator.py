@@ -1,6 +1,7 @@
 """Game-agnostic wrapper around PyBoy: headless, deterministic, never touches save files."""
 
 import io
+from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
@@ -17,6 +18,8 @@ class Emulator:
         )
         self.pyboy.set_emulation_speed(0)
         self.slots: dict[str, bytes] = {}
+        # Describes the current game's screen as text. None: tools return screenshots.
+        self.describe: Callable[[PyBoy], str] | None = None
 
     def __enter__(self):
         return self

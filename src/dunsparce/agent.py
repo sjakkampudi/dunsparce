@@ -5,9 +5,10 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
+from typing import Literal
 
 from PIL import Image
-from pydantic_ai import Agent, BinaryContent, UsageLimits
+from pydantic_ai import Agent, UsageLimits
 from pydantic_ai.exceptions import AgentRunError, UsageLimitExceeded
 from pydantic_ai.messages import (
     ModelMessage,
@@ -15,7 +16,6 @@ from pydantic_ai.messages import (
     ModelResponse,
     TextPart,
     ToolCallPart,
-    ToolReturnPart,
 )
 from pydantic_ai.models import Model
 from pydantic_ai.models.anthropic import AnthropicModelSettings
@@ -23,17 +23,28 @@ from pydantic_ai.usage import RunUsage
 
 from dunsparce.emulator import Emulator
 from dunsparce.pokemon_red import CURRENT_MAP
+from dunsparce.red_view import describe_screen
 from dunsparce.starter import OAKS_LAB
-from dunsparce.tools import emulator_tools, red_tools
+from dunsparce.tools import emulator_tools
+from dunsparce.tools import view as tool_view
 
 DEFAULT_MODEL = "anthropic:claude-sonnet-5-6"
 
+View = Literal["text", "screen"]
+
 INSTRUCTIONS = """\
 You are playing Pokémon Red on a Game Boy. Act only through your tools.
-Look at each screen before deciding what to do. If a move does not change the screen,
-something is in the way: try another direction. Dialogue advances with A or B.
+Look at the result of each action before deciding what to do next. If a move changes
+nothing, something is in the way: try another direction. Dialogue advances with A or B.
 Before each action, say in one short sentence what you see and what you are trying.
 Keep playing until you reach the goal. The run stops by itself when you do."""
+
+TEXT_VIEW = """
+You see the game as text. In the overworld it is a map of the squares around you:
+@ you, . walkable, # blocked, D door, stairs or exit, N person or object.
+Each character is one step. Up is towards the top, and x grows right, y grows down.
+Step onto a D to use it; for one at the edge of a room, keep walking the same way.
+More of the area appears as you move. Take a screenshot only if the text is unclear."""
 
 GOAL = """\
 You are in your bedroom at the start of a new game. Get inside Professor Oak's lab."""
@@ -45,6 +56,7 @@ class Result:
     reason: str
     usage: RunUsage
     messages: list[ModelMessage] = field(repr=False)
+    screens: list[bytes] = field(repr=False)
 
 
 def in_lab(emulator: Emulator) -> bool:
@@ -55,29 +67,33 @@ async def play_to_lab(
     emulator: Emulator,
     model: Model | str,
     *,
-    ram: bool = False,
+    view: View = "text",
     max_steps: int = 100,
     max_cost: Decimal = Decimal(1),
     log: Callable[[str], None] = print,
 ) -> Result:
     """Run the agent until the game's memory says it is in the lab. The model's own claim
-    of success is ignored. `ram` also gives it the memory-reading tools."""
+    of success is ignored. The "text" view is built from game memory; "screen" is pixels."""
+    emulator.describe = describe_screen if view == "text" else None
     agent = Agent(
         model,
         deps_type=Emulator,
-        instructions=INSTRUCTIONS,
-        toolsets=[emulator_tools, red_tools] if ram else [emulator_tools],
+        instructions=INSTRUCTIONS + (TEXT_VIEW if view == "text" else ""),
+        toolsets=[emulator_tools],
         # Other providers ignore the anthropic_ setting.
         model_settings=AnthropicModelSettings(anthropic_cache=True, max_tokens=8192),
     )
     limits = UsageLimits(request_limit=max_steps, cost_limit=max_cost)
     messages: list[ModelMessage] = []
+    screens: list[bytes] = []
     reason = "the model stopped playing"
-    async with agent.iter(GOAL, deps=emulator, usage_limits=limits) as run:
+    prompt = [GOAL, tool_view(emulator)]
+    async with agent.iter(prompt, deps=emulator, usage_limits=limits) as run:
         try:
             async for node in run:
                 if Agent.is_model_request_node(node):
                     messages.append(node.request)
+                    screens.append(emulator.screenshot())
                     if in_lab(emulator):
                         reason = "reached the lab"
                         break
@@ -90,7 +106,7 @@ async def play_to_lab(
             if not any(isinstance(message, ModelResponse) for message in messages):
                 raise  # never got going: a bad key or model name
             reason = f"stopped by an error: {error}"
-        return Result(in_lab(emulator), reason, run.usage, messages)
+        return Result(in_lab(emulator), reason, run.usage, messages, screens)
 
 
 def describe(response: ModelResponse, step: int) -> str:
@@ -104,23 +120,10 @@ def describe(response: ModelResponse, step: int) -> str:
 
 
 def save_run(result: Result, folder: Path) -> None:
-    """Write the full conversation, and a GIF of every screen the model saw."""
+    """Write the full conversation, and a GIF with the screen after each step."""
     folder.mkdir(parents=True)
     (folder / "messages.json").write_bytes(
         ModelMessagesTypeAdapter.dump_json(result.messages, indent=2)
     )
-    screens = [
-        Image.open(io.BytesIO(item.data))
-        for message in result.messages
-        for part in message.parts
-        if isinstance(part, ToolReturnPart)
-        for item in part.content_items()
-        if isinstance(item, BinaryContent)
-    ]
-    if screens:
-        screens[0].save(
-            folder / "replay.gif",
-            save_all=True,
-            append_images=screens[1:],
-            duration=400,
-        )
+    first, *rest = [Image.open(io.BytesIO(png)) for png in result.screens]
+    first.save(folder / "replay.gif", save_all=True, append_images=rest, duration=400)
