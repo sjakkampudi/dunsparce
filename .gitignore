@@ -9,3 +9,6 @@ __pycache__/
 *.state
 /roms/
 /artifacts/
+
+# API keys
+.env

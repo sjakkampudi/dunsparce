@@ -33,12 +33,13 @@ def test_tools_drive_the_emulator_in_order(emulator):
         ("read_game_state", {}),
     )
     results = [p.content for p in parts if isinstance(p, ToolReturnPart)]
-    assert results[:4] == [
-        "Saved 'start'",
+    assert results[0] == "Saved 'start'"
+    assert [text for text, _ in results[1:4]] == [
         "Pressed a, b",
         "Waited 10 frames",
         "Loaded 'start'",
     ]
+    assert all(isinstance(screen, BinaryContent) for _, screen in results[1:4])
     assert isinstance(results[4], GameState)
     assert emulator.snapshot() == before
 

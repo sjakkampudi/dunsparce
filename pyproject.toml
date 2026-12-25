@@ -6,10 +6,11 @@ requires-python = ">=3.12"
 dependencies = [
     "pillow>=13.0.0",
     "pyboy>=2.9.1",
-    "pydantic-ai-slim>=2.84.0",
+    "pydantic-ai-slim[anthropic]>=2.84.0",
 ]
 
 [project.scripts]
+agent = "dunsparce.cli:agent"
 bootstrap = "dunsparce.cli:bootstrap"
 hunt = "dunsparce.cli:hunt"
 play = "dunsparce.cli:play"

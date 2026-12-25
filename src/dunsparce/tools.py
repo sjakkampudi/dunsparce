@@ -8,10 +8,13 @@
 
 Tools are async so they run on the event loop's thread, and sequential so that
 parallel tool calls cannot interleave inputs: a PyBoy instance is not thread-safe.
+Every tool that changes the game returns the screen, which saves a model call per move.
 """
 
+import io
 from typing import Annotated
 
+from PIL import Image
 from pydantic import Field
 from pydantic_ai import BinaryContent, FunctionToolset, ModelRetry, RunContext
 
@@ -21,31 +24,43 @@ from dunsparce.pokemon_red import GameState, read_state
 emulator_tools = FunctionToolset[Emulator](sequential=True, max_retries=3)
 red_tools = FunctionToolset[Emulator](sequential=True, max_retries=3)
 
+SCREEN_SCALE = 3  # 160x144 pixels is small for a vision model to read
+
+
+def view(emulator: Emulator) -> BinaryContent:
+    screen = Image.open(io.BytesIO(emulator.screenshot()))
+    size = (screen.width * SCREEN_SCALE, screen.height * SCREEN_SCALE)
+    buffer = io.BytesIO()
+    screen.resize(size, Image.Resampling.NEAREST).save(buffer, format="PNG")
+    return BinaryContent(buffer.getvalue(), media_type="image/png")
+
 
 @emulator_tools.tool
 async def press_buttons(
     ctx: RunContext[Emulator],
     buttons: Annotated[list[Button], Field(min_length=1, max_length=20)],
-) -> str:
-    """Press buttons one after another, releasing each before the next."""
+) -> list[str | BinaryContent]:
+    """Press buttons one after another, releasing each before the next, then see the
+    screen. In the overworld, one press of a direction moves one tile, or only turns
+    the player if they were facing another way."""
     for button in buttons:
         ctx.deps.press(button)
-    return f"Pressed {', '.join(buttons)}"
+    return [f"Pressed {', '.join(buttons)}", view(ctx.deps)]
 
 
 @emulator_tools.tool
 async def wait(
     ctx: RunContext[Emulator], frames: Annotated[int, Field(ge=1, le=600)]
-) -> str:
-    """Let the game run without input. 60 frames is about one second."""
+) -> list[str | BinaryContent]:
+    """Let the game run without input, then see the screen. 60 frames is one second."""
     ctx.deps.wait(frames)
-    return f"Waited {frames} frames"
+    return [f"Waited {frames} frames", view(ctx.deps)]
 
 
 @emulator_tools.tool
 async def screenshot(ctx: RunContext[Emulator]) -> BinaryContent:
     """See the current screen."""
-    return BinaryContent(ctx.deps.screenshot(), media_type="image/png")
+    return view(ctx.deps)
 
 
 @emulator_tools.tool
@@ -56,13 +71,13 @@ async def save_state(ctx: RunContext[Emulator], slot: str) -> str:
 
 
 @emulator_tools.tool
-async def load_state(ctx: RunContext[Emulator], slot: str) -> str:
-    """Return to a saved state. The same inputs afterwards give the same result,
+async def load_state(ctx: RunContext[Emulator], slot: str) -> list[str | BinaryContent]:
+    """Return to a saved state and see the screen. The same inputs afterwards give the same result,
     so vary the timing to get a different random outcome."""
     if slot not in ctx.deps.slots:
         raise ModelRetry(f"No state {slot!r}. Saved: {sorted(ctx.deps.slots)}")
     ctx.deps.restore(ctx.deps.slots[slot])
-    return f"Loaded {slot!r}"
+    return [f"Loaded {slot!r}", view(ctx.deps)]
 
 
 @red_tools.tool

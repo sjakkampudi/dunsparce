@@ -41,6 +41,24 @@ one number:
 Hits are replayed from power-on before being reported, then saved to `artifacts/`.
 Changing the timing of the route in `starter.py` or upgrading PyBoy can change every wait.
 
+## Let a model play
+
+```sh
+export ANTHROPIC_API_KEY=...   # or put it in .env and use: uv run --env-file .env agent
+uv run agent
+```
+
+The model starts in the bedroom and has to reach Oak's lab. It sees only screenshots;
+`--ram` also lets it read map, position and party from memory. The run ends when the game's
+memory says the player is in the lab, whatever the model claims, or when it hits
+`--max-steps` (100 model calls) or `--max-cost` ($1). The cost cap is checked between
+calls, so the last one can go slightly over, and it cannot work for a model Pydantic AI
+has no price for.
+
+Each run saves the conversation and a GIF to `artifacts/agent/`. The default model is
+`anthropic:claude-sonnet-5-6`; use `--model provider:name` for another. Providers other
+than Anthropic need their extra, for example `uv add "pydantic-ai-slim[openai]"`.
+
 ## Play
 
 ```sh
@@ -70,7 +88,5 @@ your ROM before merging.
 | `tools.py` | [Pydantic AI](https://ai.pydantic.dev) toolsets built on the two above |
 | `starter.py` | Scripted route from power-on to a starter's nickname prompt |
 | `hunt.py` | Parallel search over wait times, and replay |
-| `cli.py` | `bootstrap`, `hunt` and `play` |
-
-`pydantic-ai-slim` comes without model providers. To run an agent, add yours,
-for example `uv add "pydantic-ai-slim[anthropic]"`.
+| `agent.py` | Runs a model with the tools until it reaches the lab, and records it |
+| `cli.py` | `bootstrap`, `hunt`, `agent` and `play` |

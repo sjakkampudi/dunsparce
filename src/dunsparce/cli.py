@@ -1,19 +1,24 @@
-"""Developer commands: `uv run bootstrap`, `uv run hunt` and `uv run play`."""
+"""Developer commands: `uv run bootstrap`, `hunt`, `agent` and `play`."""
 
 import argparse
+import asyncio
 import os
 import shutil
 import subprocess
 import sys
 from collections.abc import Iterator
+from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 
 from pyboy import PyBoy
+from pydantic_ai.exceptions import ModelHTTPError, UserError
 
 from dunsparce import pokemon_red
+from dunsparce.agent import DEFAULT_MODEL, play_to_lab, save_run
 from dunsparce.emulator import Emulator
 from dunsparce.hunt import attempts, replay
-from dunsparce.starter import STARTERS, Starter
+from dunsparce.starter import STARTERS, Starter, new_game
 
 ROOT = Path(__file__).resolve().parents[2]
 ROM_PATH = ROOT / "roms" / "pokemon_red.gb"
@@ -132,6 +137,43 @@ def search(starter: Starter, limit: int, workers: int) -> int:
     raise SystemExit(
         f"No shiny in {limit} waits. Raise --limit or try another starter."
     )
+
+
+def agent() -> None:
+    parser = argparse.ArgumentParser(
+        description="Let a model play from the bedroom to Oak's lab."
+    )
+    parser.add_argument("--model", default=DEFAULT_MODEL, help="provider:model")
+    parser.add_argument("--ram", action="store_true", help="let it read game memory")
+    parser.add_argument("--max-steps", type=int, default=100, help="model calls")
+    parser.add_argument("--max-cost", type=Decimal, default=Decimal(1), help="in USD")
+    args = parser.parse_args()
+    require_rom()
+
+    with Emulator(ROM_PATH) as emulator:
+        new_game(emulator)
+        try:
+            result = asyncio.run(
+                play_to_lab(
+                    emulator,
+                    args.model,
+                    ram=args.ram,
+                    max_steps=args.max_steps,
+                    max_cost=args.max_cost,
+                )
+            )
+        except (UserError, ModelHTTPError) as error:
+            raise SystemExit(f"Could not run {args.model}: {error}") from error
+    folder = ARTIFACTS / "agent" / f"{datetime.now().astimezone():%Y%m%d-%H%M%S}"
+    save_run(result, folder)
+    usage = result.usage
+    cost = "unknown" if usage.cost is None else f"${usage.cost:.3f}"
+    print(
+        f"\n{'REACHED THE LAB' if result.reached else 'DID NOT REACH THE LAB'}: {result.reason}"
+    )
+    print(f"{usage.requests} model calls, {usage.tool_calls} tool calls, cost {cost}")
+    print(f"Recording: {folder}")
+    raise SystemExit(not result.reached)
 
 
 def play() -> None:

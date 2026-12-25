@@ -31,5 +31,7 @@ def test_emulator_ignores_and_preserves_saves(cartridge):
     assert save.read_bytes() == b"player's save"
 
 
-def test_screenshot_is_png(emulator):
+def test_screenshot_is_a_png_and_does_not_advance_the_game(emulator):
+    before = emulator.snapshot()
     assert emulator.screenshot().startswith(b"\x89PNG")
+    assert emulator.snapshot() == before

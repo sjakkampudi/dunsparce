@@ -45,8 +45,11 @@ class Emulator:
         self.pyboy.load_state(io.BytesIO(state))
 
     def screenshot(self) -> bytes:
-        """Current screen as PNG. Advances one frame, because PyBoy only draws on a tick."""
+        """The screen as PNG. PyBoy only draws while ticking, so this runs one frame and
+        then undoes it: looking never changes what happens next."""
+        state = self.snapshot()
         self.pyboy.tick(1, True, False)
         buffer = io.BytesIO()
         self.pyboy.screen.image.save(buffer, format="PNG")
+        self.restore(state)
         return buffer.getvalue()
