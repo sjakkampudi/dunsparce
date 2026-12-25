@@ -22,9 +22,8 @@ from pydantic_ai.models.anthropic import AnthropicModelSettings
 from pydantic_ai.usage import RunUsage
 
 from dunsparce.emulator import Emulator
-from dunsparce.pokemon_red import CURRENT_MAP
 from dunsparce.red_view import describe_screen
-from dunsparce.starter import OAKS_LAB
+from dunsparce.starter import OAKS_LAB, position
 from dunsparce.tools import emulator_tools
 from dunsparce.tools import view as tool_view
 
@@ -60,7 +59,7 @@ class Result:
 
 
 def in_lab(emulator: Emulator) -> bool:
-    return emulator.pyboy.memory[CURRENT_MAP] == OAKS_LAB
+    return position(emulator).map_id == OAKS_LAB
 
 
 async def play_to_lab(

@@ -1,4 +1,4 @@
-"""Everything specific to Pokémon Red. Addresses are from the pret/pokered symbol file."""
+"""Pokémon Red's ROM check, game state and shiny rule."""
 
 import hashlib
 from pathlib import Path
@@ -6,13 +6,10 @@ from pathlib import Path
 from pyboy import PyBoy
 from pydantic import BaseModel, computed_field
 
+from dunsparce import red_memory
+
 ROM_SHA1 = "ea9bcae617fdf159b045185467ae58b2e4a48b9a"  # USA/Europe, from pret/pokered
 ROM_SIZE = 1024 * 1024
-
-IS_IN_BATTLE = 0xD057
-CURRENT_MAP = 0xD35E
-PLAYER_Y = 0xD361
-PLAYER_X = 0xD362
 
 
 def is_rom(path: Path) -> bool:
@@ -47,11 +44,12 @@ class GameState(BaseModel):
 
 
 def read_state(pyboy: PyBoy) -> GameState:
+    map_id, x, y = red_memory.position(pyboy)
     return GameState(
-        map_id=pyboy.memory[CURRENT_MAP],
-        x=pyboy.memory[PLAYER_X],
-        y=pyboy.memory[PLAYER_Y],
-        in_battle=pyboy.memory[IS_IN_BATTLE] != 0,
+        map_id=map_id,
+        x=x,
+        y=y,
+        in_battle=red_memory.battle(pyboy) != "none",
         party=[
             Pokemon(
                 species_id=mon["species"],

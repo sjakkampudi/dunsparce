@@ -1,4 +1,4 @@
-"""Developer commands: `uv run bootstrap`, `hunt`, `agent` and `play`."""
+"""Developer commands: `uv run bootstrap`, `hunt`, `agent`, `evidence` and `play`."""
 
 import argparse
 import asyncio
@@ -9,6 +9,7 @@ import sys
 from collections.abc import Iterator
 from datetime import datetime
 from decimal import Decimal
+from importlib.metadata import version
 from pathlib import Path
 from typing import get_args
 
@@ -18,6 +19,7 @@ from pydantic_ai.exceptions import ModelHTTPError, UserError
 from dunsparce import pokemon_red
 from dunsparce.agent import DEFAULT_MODEL, View, play_to_lab, save_run
 from dunsparce.emulator import Emulator
+from dunsparce.evidence import collect, report
 from dunsparce.hunt import attempts, replay
 from dunsparce.starter import STARTERS, Starter, new_game
 
@@ -170,7 +172,7 @@ def agent() -> None:
             )
         except (UserError, ModelHTTPError) as error:
             raise SystemExit(f"Could not run {args.model}: {error}") from error
-    folder = ARTIFACTS / "agent" / f"{datetime.now().astimezone():%Y%m%d-%H%M%S}"
+    folder = new_folder("agent")
     save_run(result, folder)
     usage = result.usage
     cost = "unknown" if usage.cost is None else f"${usage.cost:.3f}"
@@ -180,6 +182,29 @@ def agent() -> None:
     print(f"{usage.requests} model calls, {usage.tool_calls} tool calls, cost {cost}")
     print(f"Recording: {folder}")
     raise SystemExit(not result.reached)
+
+
+def new_folder(kind: str) -> Path:
+    return ARTIFACTS / kind / f"{datetime.now().astimezone():%Y%m%d-%H%M%S}"
+
+
+def evidence() -> None:
+    parser = argparse.ArgumentParser(
+        description="Check every memory read against what the game shows."
+    )
+    parser.add_argument("--doctor", action="store_true", help="only check the setup")
+    args = parser.parse_args()
+    require_rom()
+    if not pokemon_red.is_rom(ROM_PATH):
+        raise SystemExit(f"{ROM_PATH} is not the expected ROM. Run: uv run bootstrap")
+    print(f"ROM verified, PyBoy {version('pyboy')}")
+    if args.doctor:
+        return
+    folder = new_folder("evidence")
+    checks = collect(ROM_PATH, folder)
+    print(report(checks))
+    print(f"Now look at every screenshot in {folder}")
+    raise SystemExit(not all(check.ok for check in checks))
 
 
 def play() -> None:

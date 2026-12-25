@@ -84,6 +84,21 @@ uv run play --state artifacts/charmander_18524.state
 Arrow keys, `A` = A, `S` = B, `Return` = Start, `Backspace` = Select.
 `Z` saves an emulator state and `X` loads it.
 
+## Check the memory reads
+
+```sh
+uv run evidence
+```
+
+What the code knows about the game comes from fixed memory addresses, and a wrong one
+gives a believable wrong number. This plays from power-on to the first rival battle and
+compares each read with the screen: how the pixels scrolled, which sprites were drawn, and
+the numbers in the menus. It saves screenshots with memory's claims drawn on top, and a GIF,
+to `artifacts/evidence/`. Look at them: some things only an eye can judge.
+
+All reads live in `red_memory.py`. A test fails if an address there has no evidence in
+`.claude/skills/verify-dunsparce/features/memory.md`.
+
 ## Lint and CI
 
 [Ruff](https://docs.astral.sh/ruff/) lints staged files with its default rules and formats
@@ -99,10 +114,12 @@ your ROM before merging.
 | Module | Contents |
 | --- | --- |
 | `emulator.py` | Headless PyBoy wrapper for any game: input, snapshots, screenshots |
-| `pokemon_red.py` | Pokémon Red's memory map, `read_state` and the shiny check |
+| `red_memory.py` | Every direct read of Pokémon Red's memory |
+| `pokemon_red.py` | ROM check, `read_state` and the shiny check |
+| `evidence.py` | Compares memory reads with the screen |
 | `red_view.py` | Describes the screen as text: a map of the squares in view, or the dialogue |
 | `tools.py` | [Pydantic AI](https://ai.pydantic.dev) toolsets built on the two above |
 | `starter.py` | Scripted route from power-on to a starter's nickname prompt |
 | `hunt.py` | Parallel search over wait times, and replay |
 | `agent.py` | Runs a model with the tools until it reaches the lab, and records it |
-| `cli.py` | `bootstrap`, `hunt`, `agent` and `play` |
+| `cli.py` | `bootstrap`, `hunt`, `agent`, `evidence` and `play` |

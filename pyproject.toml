@@ -12,6 +12,7 @@ dependencies = [
 [project.scripts]
 agent = "dunsparce.cli:agent"
 bootstrap = "dunsparce.cli:bootstrap"
+evidence = "dunsparce.cli:evidence"
 hunt = "dunsparce.cli:hunt"
 play = "dunsparce.cli:play"
 

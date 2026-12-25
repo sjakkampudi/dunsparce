@@ -1,13 +1,16 @@
-from dunsparce.red_view import COLUMNS, TILE_MAP, describe_screen
+from dunsparce.red_memory import COLUMNS, Address
+from dunsparce.red_view import describe_screen
 from dunsparce.starter import new_game, on_window, press_until, walk
 
 
 def test_text_boxes_are_decoded(emulator):
     memory = emulator.pyboy.memory
-    memory[TILE_MAP : TILE_MAP + 360] = [0x7F] * 360
-    memory[TILE_MAP] = 0x79  # box corner
+    memory[Address.TILE_MAP : Address.TILE_MAP + 360] = [0x7F] * 360
+    memory[Address.TILE_MAP] = 0x79  # box corner
     line = [0xED, 0x87, 0xA8, 0xE7, 0x7F, 0x8F, 0xBA, 0xF7]
-    memory[TILE_MAP + COLUMNS + 1 : TILE_MAP + COLUMNS + 1 + len(line)] = line
+    memory[
+        Address.TILE_MAP + COLUMNS + 1 : Address.TILE_MAP + COLUMNS + 1 + len(line)
+    ] = line
     assert describe_screen(emulator.pyboy) == "Text on screen:\n>Hi! Pé1"
 
 

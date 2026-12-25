@@ -9,16 +9,15 @@ from typing import Literal, get_args
 
 from pyboy import PyBoy
 
+from dunsparce import red_memory
 from dunsparce.emulator import Button, Emulator
-from dunsparce.pokemon_red import CURRENT_MAP, PLAYER_X, PLAYER_Y, Pokemon, read_state
+from dunsparce.pokemon_red import Pokemon, read_state
 
 Starter = Literal["charmander", "squirtle", "bulbasaur"]
 STARTERS: tuple[Starter, ...] = get_args(Starter)
 
 REDS_HOUSE_2F = 0x26
 OAKS_LAB = 0x28
-PARTY_COUNT = 0xD163
-PARTY_MON_1_LEVEL = 0xD18C
 TEXT_ARROW = 0xEE
 
 
@@ -33,9 +32,8 @@ def on_window(pyboy: PyBoy, text: str) -> bool:
     )
 
 
-def position(emulator: Emulator) -> tuple[int, int, int]:
-    memory = emulator.pyboy.memory
-    return memory[CURRENT_MAP], memory[PLAYER_X], memory[PLAYER_Y]
+def position(emulator: Emulator) -> red_memory.Position:
+    return red_memory.position(emulator.pyboy)
 
 
 def press_until(
@@ -101,7 +99,7 @@ def go_to_nickname_prompt(emulator: Emulator, starter: Starter) -> None:
     emulator.press("up")
     emulator.press("a")
     press_until(emulator, "b", lambda: on_window(pyboy, "YES"))
-    press_until(emulator, "a", lambda: pyboy.memory[PARTY_COUNT] == 1)
+    press_until(emulator, "a", lambda: red_memory.party_count(pyboy) == 1)
 
     for _ in range(200):
         if on_window(pyboy, "YES"):
@@ -119,7 +117,7 @@ def decline_nickname(emulator: Emulator) -> Pokemon:
     emulator.press("b")
     for _ in range(60):
         # The level is written after the DVs, so both are final once it is set.
-        if emulator.pyboy.memory[PARTY_MON_1_LEVEL]:
+        if red_memory.first_level(emulator.pyboy):
             return read_state(emulator.pyboy).party[0]
         emulator.wait(1)
     raise TimeoutError("the starter was never generated")
