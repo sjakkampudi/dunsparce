@@ -204,3 +204,10 @@ def test_same_actions_give_same_state_hashes(tmp_path: Path) -> None:
     b = make_runner(tmp_path / "b", ListAgent(actions), steps=5).run()
     assert a.step_hashes == b.step_hashes
     assert len(set(a.step_hashes)) == 5
+
+
+def test_cost_unknown_at_run_time_from_a_cost_reporting_agent(tmp_path: Path) -> None:
+    # An agent that normally reports cost meets an unpriced response mid-run.
+    agent = ListAgent([PRESS_B], cost=None, reports_cost=True)
+    result = make_runner(tmp_path, agent, spend_usd=Decimal(5)).run()
+    assert result.stop_reason is StopReason.COST_UNKNOWN

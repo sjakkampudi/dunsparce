@@ -148,7 +148,8 @@ class ConsoleSink:
         elif kind == "error":
             line = f"  error: {event['message']}"
         elif kind == "run_ended":
-            line = f"stopped: {event['stop_reason']} after {event['totals']['steps']} steps"
+            reason = event["stop_reason"] or "crashed"
+            line = f"stopped: {reason} after {event['totals']['steps']} steps"
             if event.get("run_dir"):
                 line += f"\nrun directory: {event['run_dir']}"
         else:

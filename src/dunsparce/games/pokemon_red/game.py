@@ -19,7 +19,7 @@ class PokemonRed:
     id = "pokemon_red"
     platform = "gb"
     rom_required = True
-    resources_path: Path | None = None
+    resources_path: Path | None = Path(__file__).parent / "resources"
 
     def identify(self, rom: bytes) -> RomInfo:
         digest = hashlib.sha1(rom).hexdigest()

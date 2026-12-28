@@ -1,0 +1,37 @@
+# Claude Haiku 5.5 tries to leave the house. Needs the ROM, the bedroom state and
+# ANTHROPIC_API_KEY (for example: uv run --env-file .env dunsparce run ...). Costs money.
+scenario = "pokemon_red/exit_house"
+seed = 0
+
+[rom]
+path = "roms/pokemon_red.gb"          # or set DUNSPARCE_ROM
+
+[emulator]
+type = "pyboy"
+
+[observation]
+parts = ["screen"]
+screen = { scale = 3 }
+
+[actions]
+type = "controller"
+max_sequence = 10
+
+[agent]
+type = "llm"
+model = "anthropic:claude-haiku-5-5"
+history_turns = 20
+image_turns = 3
+max_tokens = 8000
+
+[resources]
+pinned = ["pokemon_red/controls"]
+catalog = ["gen1/*"]
+
+[limits]
+steps = 200
+wall_seconds = 1800
+spend_usd = 2.00
+
+[trace]
+checkpoint_every = 50

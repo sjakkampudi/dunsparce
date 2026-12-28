@@ -26,6 +26,7 @@ from dunsparce.core.registry import UnknownComponent, resolve
 from dunsparce.core.runner import Runner, RunResult
 from dunsparce.core.states import build_state
 from dunsparce.core.trace import ConsoleSink, JsonlSink, RunDirectory, new_run_id
+from dunsparce.core.types import AgentError
 from dunsparce.tools.replay import replay_run
 from dunsparce.tools.runs import (
     RunNotFound,
@@ -123,6 +124,12 @@ def run_assembly(
     assembly: Assembly, *, console: bool | None = None, label: str | None = None
 ) -> RunResult:
     config = assembly.config
+    preflight = getattr(assembly.agent, "preflight", None)
+    if preflight is not None:  # e.g. a missing API key: refuse before any run directory exists
+        try:
+            preflight()
+        except AgentError as exc:
+            raise ConfigError([f"agent: {exc}"]) from exc
     run_id = new_run_id(assembly.scenario.id, assembly.agent.identity.get("type", "agent"))
     run_dir = RunDirectory.create(Path(config.trace.dir), run_id)
     sinks = [JsonlSink(run_dir.path / "events.jsonl")]
@@ -140,6 +147,7 @@ def run_assembly(
         sinks=sinks,
         manifest=assembly.manifest(run_id, label=label),
         checkpoint_every=config.trace.checkpoint_every,
+        resources=assembly.resources,
     )
     return runner.run()
 
@@ -188,6 +196,13 @@ def assembly_from_run(path: Path, overrides: list[str]) -> tuple[Assembly, RunRe
             f"start state changed: {path} started from {recorded_start}, "
             f"the current state is {current_start}"
         )
+    current = {r["id"]: r["sha256"] for r in assembly.resources.records()}
+    for recorded in m.get("resources") or []:
+        if current.get(recorded["id"]) != recorded["sha256"]:
+            mismatches.append(
+                f"resource {recorded['id']!r} changed since {path} "
+                f"(recorded {recorded['sha256'][:12]}, now {str(current.get(recorded['id']))[:12]})"
+            )
     if mismatches:
         assembly.close()
         raise ConfigError(mismatches)

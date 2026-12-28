@@ -113,7 +113,7 @@ TEMPLATE = """<!DOCTYPE html>
   body { font: 14px/1.45 system-ui, sans-serif; margin: 0; padding: 16px 20px; max-width: 1180px; }
   h1 { font-size: 16px; margin: 0 0 2px; }
   .meta { color: var(--muted); margin-bottom: 12px; }
-  .layout { display: grid; grid-template-columns: auto 1fr; gap: 20px; align-items: start; }
+  .layout { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px; align-items: start; }
   .screen img { width: 480px; image-rendering: pixelated; border: 1px solid var(--line); display: block; }
   .screen .none { width: 480px; height: 432px; display: grid; place-items: center; border: 1px dashed var(--line); color: var(--muted); }
   .controls { display: flex; gap: 8px; align-items: center; margin: 10px 0; flex-wrap: wrap; }
@@ -126,7 +126,7 @@ TEMPLATE = """<!DOCTYPE html>
   .milestone { color: var(--accent); font-weight: 600; }
   .jumps a { margin-right: 10px; cursor: pointer; text-decoration: underline; }
   .seen img { width: 160px; image-rendering: pixelated; border: 1px solid var(--line); }
-  pre { background: #8881; padding: 8px; overflow: auto; max-height: 220px; margin: 4px 0; }
+  pre { background: #8881; padding: 8px; overflow: auto; max-height: 220px; margin: 4px 0; white-space: pre-wrap; word-break: break-word; }
   .numbers span { margin-right: 16px; }
 </style>
 </head>
@@ -200,6 +200,9 @@ function show(i) {
       }
       html += `</div>`;
     }
+    const read = (s.info || {}).resources_read || [];
+    if (read.length) html += `<div class="label">Resources read</div><div>${read.map(esc).join(", ")}</div>`;
+    if ((s.info || {}).notes_updated) html += `<div class="label">Notes updated to</div><pre>${esc(s.info.notes)}</pre>`;
     const info = Object.entries(s.info || {}).filter(([k]) => k !== "reasoning");
     if (s.info && s.info.reasoning) html += `<div class="label">Reasoning</div><pre>${esc(s.info.reasoning)}</pre>`;
     if (info.length) html += `<div class="label">Agent info</div><pre>${esc(JSON.stringify(Object.fromEntries(info), null, 2))}</pre>`;

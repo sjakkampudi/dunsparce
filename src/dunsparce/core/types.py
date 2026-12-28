@@ -13,6 +13,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
 
+from dunsparce.core.resources import ResourceCatalog
+
 Visibility = Literal["human", "privileged"]
 PartKind = Literal["image", "text", "json", "array"]
 ActionLevel = Literal["raw", "sequence", "macro"]
@@ -94,6 +96,7 @@ class AgentContext:
     observation_parts: Mapping[str, PartSpec]
     seed: int
     workdir: Path
+    resources: ResourceCatalog = field(default_factory=ResourceCatalog)
 
 
 @dataclass(frozen=True)

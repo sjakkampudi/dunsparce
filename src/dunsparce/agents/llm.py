@@ -1,0 +1,572 @@
+"""The LLM agent: one model request at a time through Pydantic AI, with its own message list.
+
+This module and `llm_stub.py` are the only ones that import `pydantic_ai`. The runner owns the
+loop; this agent owns its prompt, context window, notes and retries of its own inference.
+
+Per decision it builds a request (stable system prompt, then the kept history, then the new
+observation with the notes), offers the environment's actions as tools plus two internal
+tools (`read_resource`, `update_notes`), answers internal calls itself, and returns the first
+action call as the `Decision`.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+from pydantic_ai import exceptions as pai_errors
+from pydantic_ai import messages as m
+from pydantic_ai import models
+from pydantic_ai.direct import model_request_sync
+from pydantic_ai.tools import ToolDefinition
+
+from dunsparce.core.resources import ResourceCatalog
+from dunsparce.core.types import (
+    Action,
+    ActionSpec,
+    AgentContext,
+    AgentError,
+    Decision,
+    Observation,
+    Usage,
+)
+
+READ_RESOURCE = "read_resource"
+UPDATE_NOTES = "update_notes"
+IMAGE_STUB = "[screenshot from this turn omitted to save context]"
+TRANSIENT = (
+    pai_errors.ModelRateLimitError,
+    pai_errors.ModelServerError,
+    pai_errors.ModelOverloadedError,
+    pai_errors.ModelConnectionError,
+    pai_errors.ModelTimeoutError,
+    pai_errors.ModelUnavailableError,
+)
+
+
+@dataclass
+class Turn:
+    """One decision's messages: the request that carried the observation, then the model's
+    responses and the answers to its internal tool calls."""
+
+    messages: list[m.ModelMessage]
+    pending_calls: list[m.ToolCallPart] = field(default_factory=list)  # answered next turn
+    action_call_id: str | None = None
+    images_dropped: bool = False  # its screenshot has been replaced by a text stub
+
+
+class LLMAgent:
+    accepts = frozenset({"image", "text", "json"})
+    memory = "notes"  # recorded in the assistance block
+
+    def __init__(
+        self,
+        model: str,
+        history_turns: int = 20,
+        image_turns: int = 3,
+        max_tokens: int = 8000,
+        explain: bool = True,
+        max_internal_calls: int = 3,
+        notes_max_chars: int = 2000,
+        api_retries: int = 2,
+        retry_backoff_s: float = 2.0,
+        stub: Mapping[str, Any] | None = None,
+    ) -> None:
+        if history_turns < 1 or image_turns < 1 or max_internal_calls < 0:
+            raise ValueError("need history_turns >= 1, image_turns >= 1, max_internal_calls >= 0")
+        if image_turns > history_turns:
+            raise ValueError("image_turns cannot exceed history_turns")
+        self.model_name = model
+        self.history_turns = history_turns
+        self.image_turns = image_turns
+        self.max_tokens = max_tokens
+        self.explain = explain
+        self.max_internal_calls = max_internal_calls
+        self.notes_max_chars = notes_max_chars
+        self.api_retries = api_retries
+        self.retry_backoff_s = retry_backoff_s
+        self.sleep: Callable[[float], None] = time.sleep
+
+        self._model: models.Model | None = None
+        self._price: Callable[[m.ModelResponse], Decimal | None] = _response_price
+        if model == "stub":
+            from dunsparce.agents.llm_stub import build_stub
+
+            self._model, self._price, self.reports_cost = build_stub(stub or {})
+            self.identity: dict[str, str] = {"type": "llm", "model": "stub", "provider": "stub"}
+        else:
+            if stub:
+                raise ValueError('[agent.stub] is only used with model = "stub"')
+            provider, _, name = model.partition(":")
+            if not name:
+                raise ValueError(f"model must be 'provider:name' or 'stub', not {model!r}")
+            self.reports_cost = True  # a price may still be unknown at run time: cost_unknown
+            self.identity = {"type": "llm", "model": model, "provider": provider}
+
+        self.ctx: AgentContext | None = None
+        self.system_prompt = ""
+        self.tools: list[ToolDefinition] = []
+        self.action_names: set[str] = set()
+        self.notes = ""
+        self.turns: list[Turn] = []
+        self.step = 0
+        self.exchanges_path: Path | None = None
+
+    # -- lifecycle ------------------------------------------------------------------------------
+
+    def preflight(self) -> None:
+        """Build the model client before the run starts, so a missing key or unknown provider
+        is a configuration error, not a failed first step."""
+        if self._model is None:
+            try:
+                self._model = models.infer_model(self.model_name)
+            except (pai_errors.UserError, ValueError, ImportError) as exc:
+                raise AgentError(f"cannot use model {self.model_name!r}: {exc}") from exc
+
+    def setup(self, ctx: AgentContext) -> None:
+        self.preflight()
+        self.ctx = ctx
+        self.action_names = {spec.name for spec in ctx.actions}
+        self.tools = [_tool(spec) for spec in ctx.actions] + self._internal_tools(ctx.resources)
+        self.system_prompt = self._system_prompt(ctx)
+        self.notes = ""
+        self.turns = []
+        self.step = 0
+        self.exchanges_path = ctx.workdir / "exchanges.jsonl"
+
+    def save(self) -> bytes | None:
+        return None  # resuming with agent state is M7
+
+    def load(self, state: bytes) -> None:
+        raise NotImplementedError("resuming the LLM agent is not implemented yet")
+
+    def close(self) -> None:
+        pass
+
+    # -- prompts --------------------------------------------------------------------------------
+
+    def _system_prompt(self, ctx: AgentContext) -> str:
+        parts = [
+            (
+                "You are playing a video game. You see the screen as an image each turn and act "
+                "by calling exactly one of the action tools. The game is paused while you decide."
+            ),
+            f"Your goal: {ctx.goal}",
+        ]
+        if self.explain:
+            parts.append(
+                "Before each action tool call, write one or two short sentences: what you see "
+                "on the screen and what you are trying to do."
+            )
+        parts.append(
+            f"You have a notes scratchpad (at most {self.notes_max_chars} characters), shown to "
+            f"you every turn. Use {UPDATE_NOTES} to replace it with what you want to remember: "
+            "where you are, what you tried, what to do next."
+        )
+        catalog: ResourceCatalog = ctx.resources
+        for resource in catalog.pinned:
+            parts.append(f"## Reference: {resource.title} ({resource.id})\n\n{resource.body}")
+        if catalog.catalog:
+            lines = [f"- {r.id}: {r.title}. {r.summary}" for r in catalog.catalog]
+            parts.append(
+                f"## More reference material, available with {READ_RESOURCE}\n\n" + "\n".join(lines)
+            )
+        return "\n\n".join(parts)
+
+    def _internal_tools(self, catalog: ResourceCatalog) -> list[ToolDefinition]:
+        tools = [
+            ToolDefinition(
+                name=UPDATE_NOTES,
+                description="Replace your notes scratchpad. Does not act in the game.",
+                parameters_json_schema={
+                    "type": "object",
+                    "properties": {"text": {"type": "string"}},
+                    "required": ["text"],
+                    "additionalProperties": False,
+                },
+            )
+        ]
+        if catalog.catalog:
+            tools.append(
+                ToolDefinition(
+                    name=READ_RESOURCE,
+                    description="Read one reference document in full. Does not act in the game.",
+                    parameters_json_schema={
+                        "type": "object",
+                        "properties": {
+                            "id": {"type": "string", "enum": [r.id for r in catalog.catalog]}
+                        },
+                        "required": ["id"],
+                        "additionalProperties": False,
+                    },
+                )
+            )
+        return tools
+
+    # -- deciding -------------------------------------------------------------------------------
+
+    def act(self, obs: Observation) -> Decision:
+        assert self.ctx is not None, "setup() was not called"
+        self.step += 1
+        turn = Turn(messages=[self._observation_request(obs)])
+        self.turns.append(turn)
+        self._trim()
+
+        usage = _UsageSum()
+        info: dict[str, Any] = {"internal_calls": [], "resources_read": [], "notes_updated": False}
+        internal_left = self.max_internal_calls
+        reasked = False
+        thoughts: list[str] = []
+        while True:
+            response = self._request(usage)
+            turn.messages.append(response)
+            text = "".join(p.content for p in response.parts if isinstance(p, m.TextPart)).strip()
+            reasoning = "".join(
+                p.content for p in response.parts if isinstance(p, m.ThinkingPart)
+            ).strip()
+            if text:
+                thoughts.append(text)
+            if reasoning:
+                info.setdefault("reasoning", "")
+                info["reasoning"] += reasoning
+            calls = [p for p in response.parts if isinstance(p, m.ToolCallPart)]
+            action_calls = [c for c in calls if c.tool_name in self.action_names]
+
+            if action_calls:
+                chosen = action_calls[0]
+                # Answer every call in this response: internal ones now, the action and any
+                # extra calls on the next turn, so the history stays well formed.
+                turn.pending_calls = calls
+                turn.action_call_id = chosen.tool_call_id
+                ignored = [c.tool_name for c in calls if c is not chosen]
+                if ignored:
+                    info["ignored_calls"] = ignored
+                return self._decision(_action(chosen), thoughts, usage, info)
+
+            internal = [c for c in calls if c.tool_name in (READ_RESOURCE, UPDATE_NOTES)]
+            if internal and internal_left > 0:
+                internal_left -= 1
+                returns = [self._run_internal(c, info) for c in calls]
+                turn.messages.append(m.ModelRequest(parts=returns))
+                continue
+
+            # No usable action call: re-ask once with the reason, then give up and return
+            # what the model produced so the runner's invalid-action accounting applies.
+            if calls and not internal:
+                problem = f"{calls[0].tool_name!r} is not an available tool"
+            elif internal:
+                problem = "too many reference and notes calls this turn; choose an action now"
+            else:
+                problem = "no action tool was called"
+            if not reasked:
+                reasked = True
+                info["reasked"] = problem
+                parts: list[m.ModelRequestPart] = [
+                    m.ToolReturnPart(
+                        tool_name=c.tool_name,
+                        content=f"Not run: {problem}.",
+                        tool_call_id=c.tool_call_id,
+                    )
+                    for c in calls
+                ]
+                parts.append(
+                    m.UserPromptPart(
+                        content=f"{problem.capitalize()}. Call exactly one action tool: "
+                        f"{', '.join(sorted(self.action_names))}."
+                    )
+                )
+                turn.messages.append(m.ModelRequest(parts=parts))
+                continue
+            info["malformed"] = problem
+            turn.pending_calls = calls
+            if calls:
+                turn.action_call_id = calls[0].tool_call_id
+                action = _action(calls[0])
+            else:
+                action = Action("(no action)", {})
+            return self._decision(action, thoughts, usage, info)
+
+    def _decision(
+        self, action: Action, thoughts: list[str], usage: _UsageSum, info: dict[str, Any]
+    ) -> Decision:
+        info["requests"] = usage.requests
+        return Decision(
+            action=action,
+            thought="\n".join(thoughts) or None,
+            usage=usage.total(),
+            info=info,
+        )
+
+    def _observation_request(self, obs: Observation) -> m.ModelRequest:
+        parts: list[m.ModelRequestPart] = []
+        previous = self.turns[-1] if self.turns else None
+        if previous is not None:
+            for call in previous.pending_calls:
+                if call.tool_call_id == previous.action_call_id:
+                    content = (
+                        f"Rejected: {obs.last_action_error}"
+                        if obs.last_action_error
+                        else "Done. The screen below shows the result."
+                    )
+                else:
+                    content = "Not run: only one action is taken per turn."
+                parts.append(
+                    m.ToolReturnPart(
+                        tool_name=call.tool_name, content=content, tool_call_id=call.tool_call_id
+                    )
+                )
+        content: list[m.UserContent] = [f"Turn {self.step}."]
+        if obs.last_action_error and not parts:
+            content.append(f"Your last action was rejected: {obs.last_action_error}")
+        content.append(f"Your notes:\n{self.notes or '(empty)'}")
+        for name, part in obs.parts.items():
+            if part.kind == "image":
+                content.append(f"{name}:")
+                content.append(m.BinaryContent(data=part.data, media_type="image/png"))
+            elif part.kind == "text":
+                content.append(f"{name}:\n{part.data}")
+            elif part.kind == "json":
+                content.append(f"{name}:\n{json.dumps(part.data, sort_keys=True)}")
+        parts.append(m.UserPromptPart(content=content))
+        return m.ModelRequest(parts=parts)
+
+    def _run_internal(self, call: m.ToolCallPart, info: dict[str, Any]) -> m.ToolReturnPart:
+        args = _args(call)
+        record = {"tool": call.tool_name, "args": args}
+        assert self.ctx is not None
+        if call.tool_name == READ_RESOURCE:
+            resource = self.ctx.resources.get(str(args.get("id", "")))
+            if resource is None or resource not in self.ctx.resources.catalog:
+                content = f"No such resource: {args.get('id')!r}."
+                record["error"] = content
+            else:
+                content = resource.body
+                info["resources_read"].append(resource.id)
+        elif call.tool_name == UPDATE_NOTES:
+            text = str(args.get("text", ""))
+            self.notes = text[: self.notes_max_chars]
+            info["notes_updated"] = True
+            info["notes"] = self.notes
+            content = "Notes updated." + (
+                f" Cut to {self.notes_max_chars} characters."
+                if len(text) > self.notes_max_chars
+                else ""
+            )
+        else:
+            content = "Not run: only one action is taken per turn, and it must come alone."
+        info["internal_calls"].append(record)
+        return m.ToolReturnPart(
+            tool_name=call.tool_name, content=content, tool_call_id=call.tool_call_id
+        )
+
+    # -- context management ---------------------------------------------------------------------
+
+    def _trim(self) -> None:
+        """Bound the context in blocks, so the prompt prefix stays byte-stable between cuts and
+        provider prompt caching applies.
+
+        History grows to 2 x history_turns turns, then is cut back to history_turns.
+        Screenshots likewise: up to 2 x image_turns turns carry one, then all but the last
+        image_turns are replaced by a text stub. Replacing one old screenshot per turn instead
+        would change a message in the middle of the history on every request.
+        """
+        with_images = [t for t in self.turns if not t.images_dropped]
+        if len(with_images) > 2 * self.image_turns:
+            for turn in with_images[: -self.image_turns]:
+                turn.images_dropped = True
+                turn.messages = [
+                    _without_images(msg) if isinstance(msg, m.ModelRequest) else msg
+                    for msg in turn.messages
+                ]
+        if len(self.turns) <= 2 * self.history_turns:
+            return
+        self.turns = self.turns[-self.history_turns :]
+        first = self.turns[0].messages[0]
+        assert isinstance(first, m.ModelRequest)
+        # The first kept request may answer a call from a dropped response: turn the answers
+        # into plain text so the history stays well formed.
+        kept: list[m.ModelRequestPart] = []
+        for part in first.parts:
+            if isinstance(part, m.ToolReturnPart):
+                kept.append(
+                    m.UserPromptPart(content=f"(Result of your previous action: {part.content})")
+                )
+            else:
+                kept.append(part)
+        self.turns[0].messages[0] = m.ModelRequest(parts=kept)
+
+    def _messages(self) -> list[m.ModelMessage]:
+        history = [message for turn in self.turns for message in turn.messages]
+        first = history[0]
+        assert isinstance(first, m.ModelRequest)
+        history[0] = m.ModelRequest(
+            parts=[m.SystemPromptPart(content=self.system_prompt), *first.parts]
+        )
+        return history
+
+    # -- model calls ----------------------------------------------------------------------------
+
+    def _settings(self) -> dict[str, Any]:
+        settings: dict[str, Any] = {"max_tokens": self.max_tokens}
+        if self.model_name.startswith("anthropic:"):
+            settings |= {
+                "anthropic_cache_tool_definitions": True,
+                "anthropic_cache_instructions": True,
+                "anthropic_cache": True,
+            }
+        return settings
+
+    def _request(self, usage: _UsageSum) -> m.ModelResponse:
+        assert self._model is not None
+        messages = self._messages()
+        parameters = models.ModelRequestParameters(
+            function_tools=self.tools, allow_text_output=True
+        )
+        for attempt in range(self.api_retries + 1):
+            started = time.monotonic()
+            try:
+                response = model_request_sync(
+                    self._model,
+                    messages,
+                    model_settings=self._settings(),  # type: ignore[arg-type]
+                    model_request_parameters=parameters,
+                )
+            except TRANSIENT as exc:
+                self._log_exchange(messages, None, error=f"{type(exc).__name__}: {exc}")
+                if attempt == self.api_retries:
+                    raise AgentError(
+                        f"model request failed after {attempt + 1} attempts: {exc}"
+                    ) from exc
+                self.sleep(self.retry_backoff_s * 2**attempt)
+                continue
+            except pai_errors.ModelAPIError as exc:
+                self._log_exchange(messages, None, error=f"{type(exc).__name__}: {exc}")
+                raise AgentError(f"model request failed: {exc}") from exc
+            usage.add(response, self._price(response), time.monotonic() - started)
+            if response.model_name and self.identity.get("model") != "stub":
+                self.identity["reported_model"] = response.model_name
+            self._log_exchange(messages, response)
+            return response
+        raise AssertionError("unreachable")
+
+    def _log_exchange(
+        self, messages: Sequence[m.ModelMessage], response: m.ModelResponse | None, error: str = ""
+    ) -> None:
+        if self.exchanges_path is None:
+            return
+        entry = {
+            "step": self.step,
+            "model": self.model_name,
+            "settings": self._settings(),
+            "tools": [t.name for t in self.tools],
+            "request": _redact_images(
+                m.ModelMessagesTypeAdapter.dump_python(list(messages), mode="json")
+            ),
+            "response": None
+            if response is None
+            else m.ModelMessagesTypeAdapter.dump_python([response], mode="json")[0],
+            "error": error or None,
+        }
+        with self.exchanges_path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, default=str) + "\n")
+
+
+# -- helpers ------------------------------------------------------------------------------------
+
+
+class _UsageSum:
+    def __init__(self) -> None:
+        self.requests = 0
+        self.input_tokens: int | None = 0
+        self.output_tokens: int | None = 0
+        self.cache_read: int | None = 0
+        self.cache_write: int | None = 0
+        self.cost: Decimal | None = Decimal(0)
+        self.latency = 0.0
+
+    def add(self, response: m.ModelResponse, cost: Decimal | None, latency: float) -> None:
+        u = response.usage
+        self.requests += 1
+        self.input_tokens = _plus(self.input_tokens, u.input_tokens)
+        self.output_tokens = _plus(self.output_tokens, u.output_tokens)
+        self.cache_read = _plus(self.cache_read, u.cache_read_tokens)
+        self.cache_write = _plus(self.cache_write, u.cache_write_tokens)
+        self.cost = None if cost is None or self.cost is None else self.cost + cost
+        self.latency += latency
+
+    def total(self) -> Usage:
+        return Usage(
+            requests=self.requests,
+            input_tokens=self.input_tokens,
+            output_tokens=self.output_tokens,
+            cache_read_tokens=self.cache_read,
+            cache_write_tokens=self.cache_write,
+            cost_usd=self.cost,
+            latency_s=round(self.latency, 3),
+        )
+
+
+def _plus(total: int | None, value: int | None) -> int | None:
+    return None if total is None or value is None else total + value
+
+
+def _response_price(response: m.ModelResponse) -> Decimal | None:
+    """The provider price of one response, or None when the model has no known price."""
+    try:
+        return Decimal(str(response.cost().total_price))
+    except (LookupError, ValueError, AttributeError):
+        return None
+
+
+def _tool(spec: ActionSpec) -> ToolDefinition:
+    return ToolDefinition(
+        name=spec.name, description=spec.description, parameters_json_schema=spec.parameters
+    )
+
+
+def _args(call: m.ToolCallPart) -> dict[str, Any]:
+    try:
+        return dict(call.args_as_dict())
+    except (ValueError, TypeError):
+        return {"_unparsed": str(call.args)}
+
+
+def _action(call: m.ToolCallPart) -> Action:
+    return Action(call.tool_name, _args(call))
+
+
+def _without_images(request: m.ModelRequest) -> m.ModelRequest:
+    parts: list[m.ModelRequestPart] = []
+    for part in request.parts:
+        if isinstance(part, m.UserPromptPart) and not isinstance(part.content, str):
+            content = [
+                IMAGE_STUB if isinstance(c, m.BinaryContent) and c.is_image else c
+                for c in part.content
+            ]
+            parts.append(m.UserPromptPart(content=content, timestamp=part.timestamp))
+        else:
+            parts.append(part)
+    return m.ModelRequest(parts=parts)
+
+
+def _redact_images(value: Any) -> Any:
+    """Replace inline image bytes with their hash, so exchanges.jsonl stays readable."""
+    if isinstance(value, dict):
+        if value.get("kind") == "binary" and str(value.get("media_type", "")).startswith("image/"):
+            data = str(value.get("data", ""))
+            return {
+                "kind": "binary",
+                "media_type": value.get("media_type"),
+                "image": f"(image omitted from the log; {len(data)} encoded characters, "
+                f"sha256 of encoding {hashlib.sha256(data.encode()).hexdigest()[:16]})",
+            }
+        return {k: _redact_images(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_redact_images(v) for v in value]
+    return value

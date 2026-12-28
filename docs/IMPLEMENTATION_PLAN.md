@@ -11,7 +11,8 @@ Source of truth for interfaces: `docs/DESIGN.md` (section numbers below refer to
 | M2 Real emulator | Done, checked by the person, committed | Gate green (74 tests). `pytest -k contract -v` pre-checked by the agent: 16 passed, 8 contract tests × 2 emulators. `roms/` unchanged across the full test run. Planting a rendering regression makes the window-hash tests fail. |
 | M3 Pokémon Red end to end | Done, checked by the person, committed; human check amended for the warp fade (see notes) | Gate green (94 passed, 8 `rom` skipped). The state-file start path (`state build`, sidecar checks, assembly, runner start) is also covered offline on the fake game (`counter/from_state`); no generic test refers to Pokémon. Pre-checked by the agent: `state build` twice gives the same hash; `pytest -m rom -v` 8 passed; scripted run ends `success`; `--window` opened a real SDL window (10 s real time; the agent cannot see it) with the same final state hash as headless; random 30 steps ends `step_limit`; missing ROM exits 2 naming it (checked with `--set rom.path`, not by moving the ROM). Without the ROM, the gate passes and `-m rom` reports 8 skipped. Each memory address changed by ±1 makes the `rom` tests fail. `dunsparce play` skipped (optional). |
 | M4 Watch and compare | Done, checked by the person, committed | Gate green. Pre-checked by the agent on fakes and on the ROM: `runs` lists every run; `view` rendered in headless Chrome (start frame, step 10 and the final step show frame, thought, action, usage, the agent's view and milestones); `replay` prints `verified 6 steps` for the scripted Red run; `replay --window` opened a real window (10 s; the agent cannot see it) and echoed each decision; `--video` wrote a captioned GIF (frames inspected); an edited action is caught at its step with exit 3; `runs --diff` on `--label a` vs `--label b --set actions.max_sequence=5` prints exactly those two keys. |
-| M5–M6 | Not started | — |
+| M5 LLM agent, offline | Done, checked by the person, committed; one human-check line amended (screenshots dropped in blocks, see notes) | Gate green (158 passed, 11 `rom` skipped; `-m rom` 11 passed). `grep -rl pydantic_ai src/dunsparce --include=*.py` prints only `agents/llm.py` and `agents/llm_stub.py`. Pre-checked by the agent: the stub Red run with `--window` ends `success` (real window, the agent cannot see it); `view` rendered in headless Chrome shows thoughts, the resource read and the rejected action on their steps, with running tokens and cost; `run.json` records model `stub`, resource ids and hashes, `screen` as `human`, the controller actions and memory `notes`; `exchanges.jsonl` has one entry per request with the goal and controls in the system prompt; `spend_usd=0.001` stops with `spend_limit`; `price=none` with a spend limit is refused at assembly (exit 2); without `ANTHROPIC_API_KEY`, `check` passes and `run` exits 2 naming the key, with no run directory. |
+| M6 | Not started | — |
 
 Notes and open issues found so far:
 
@@ -47,6 +48,11 @@ Notes and open issues found so far:
 - M4: in the label check, run `b` (`max_sequence=5`) ends with `agent_error`, not
   `success`: the script's first action presses six buttons, which the controller now rejects,
   so the script runs out before the door. That is correct behaviour; the diff is unaffected.
+- M5: screenshots in the LLM context are dropped in blocks instead of one per turn, so
+  prompt caching survives (design §15). This changes the M5 human-check line about
+  `image_turns`; amended above.
+- M5 open risk for M6: Haiku 5.5's thinking blocks and this agent's edited history
+  (design §15). Only a live run can tell.
 - Commits: one per milestone, made only after the operator has run its human check (decided 28 Dec 2026). M0 and M1 were committed before that rule.
 - "Pre-checked by the agent" means the agent ran the human-check commands and read the
   output. It does not replace the person's check.
@@ -175,7 +181,7 @@ Human check (ROM, no key, no spend):
 - `uv run dunsparce run experiments/red_exit_house_llm_stub.toml --window`: the game plays in the window; the console shows the stub's thought before each action, the resource read, the rejected action with its error, and ends with `success`.
 - `uv run dunsparce view runs/<id>`: thoughts, the resource read and the rejected action appear on their steps; the running token and cost figures increase.
 - `runs/<id>/run.json`: model is recorded as `stub`; the resources list has ids and hashes; the assistance block lists the screen part as `human` and the controller actions.
-- `runs/<id>/agent/exchanges.jsonl`: one entry per model request, with the full prompt. Read one: the system prompt contains the goal and the pinned controls resource, and only the last `image_turns` turns carry images.
+- `runs/<id>/agent/exchanges.jsonl`: one entry per model request, with the full prompt. Read one: the system prompt contains the goal and the pinned controls resource. Screenshots are dropped in blocks (design §15): at most 2 x `image_turns` turns carry one, and after a cut only the last `image_turns` do. In this 7-step run, the step-7 entry shows screenshots on only its last three turns.
 - `uv run dunsparce run experiments/red_exit_house_llm_stub.toml --set limits.spend_usd=0.001`: stops with `spend_limit`.
 - Same with `--set agent.stub.price=none --set limits.spend_usd=1`: refuses at assembly, or stops with `cost_unknown`, as the design specifies.
 - `env -u ANTHROPIC_API_KEY uv run dunsparce run experiments/red_exit_house_haiku.toml`: exit 2, message names the missing key, no run directory with steps.

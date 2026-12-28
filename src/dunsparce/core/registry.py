@@ -26,6 +26,7 @@ REGISTRY: dict[str, dict[str, str]] = {
     "agent": {
         "random": "dunsparce.agents.random:RandomAgent",
         "scripted": "dunsparce.agents.scripted:ScriptedAgent",
+        "llm": "dunsparce.agents.llm:LLMAgent",
     },
 }
 

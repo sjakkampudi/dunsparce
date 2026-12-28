@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from dunsparce.core.environment import Environment
 from dunsparce.core.protocols import ActionAdapter, Agent, Emulator, Game, ObservationAdapter
 from dunsparce.core.registry import UnknownComponent, resolve
+from dunsparce.core.resources import ResourceCatalog, ResourceError, discover, select
 from dunsparce.core.states import load_state_file
 from dunsparce.core.trace import SCHEMA_VERSION
 from dunsparce.core.types import Limits, RomInfo, Scenario, StateFile
@@ -79,6 +80,11 @@ class LimitsConfig(_Strict):
     allow_unknown_cost: bool | None = None
 
 
+class ResourcesConfig(_Strict):
+    pinned: list[str] = Field(default_factory=list)  # handed over in full
+    catalog: list[str] = Field(default_factory=list)  # id patterns; summaries, bodies on request
+
+
 class TraceConfig(_Strict):
     dir: str = "runs"
     checkpoint_every: int | None = Field(default=50, ge=1)
@@ -94,6 +100,7 @@ class ExperimentConfig(_Strict):
     actions: ComponentConfig
     agent: ComponentConfig
     limits: LimitsConfig = Field(default_factory=LimitsConfig)
+    resources: ResourcesConfig = Field(default_factory=ResourcesConfig)
     trace: TraceConfig = Field(default_factory=TraceConfig)
 
 
@@ -207,6 +214,7 @@ class Assembly:
     rom_info: RomInfo
     start_state: bytes | None
     start_description: dict[str, Any] = field(default_factory=dict)
+    resources: ResourceCatalog = field(default_factory=ResourceCatalog)
 
     def environment(self) -> Environment:
         return Environment(self.emulator, self.game, self.observers, self.actions)
@@ -237,10 +245,16 @@ class Assembly:
             },
             "display": dict(getattr(self.emulator, "display", {}) or {}),
             "agent": dict(self.agent.identity),
+            "resources": self.resources.records(),
             "assistance": {
                 "observation": parts,
                 "actions": [{"name": s.name, "level": s.level} for s in specs],
                 "goal": self.scenario.goal,
+                "resources": [
+                    {k: r[k] for k in ("id", "kind", "scope", "selection")}
+                    for r in self.resources.records()
+                ],
+                "memory": getattr(self.agent, "memory", None),
                 "save_state_access": False,
                 "progress_feedback": False,
             },
@@ -423,6 +437,21 @@ def assemble(
                     "description": loaded.sidecar.get("description"),
                 }
 
+    # Resources contributed by the components, selected by the experiment.
+    catalog = ResourceCatalog()
+    directories = [
+        path
+        for component in (game, *observers, actions)
+        if (path := getattr(component, "resources_path", None)) is not None and path.is_dir()
+    ]
+    try:
+        catalog, resource_problems = select(
+            discover(directories), config.resources.pinned, config.resources.catalog
+        )
+        problems.extend(resource_problems)
+    except ResourceError as exc:
+        problems.append(f"resources: {exc}")
+
     if problems:
         if emulator is not None:
             emulator.close()
@@ -444,6 +473,7 @@ def assemble(
         rom_info=rom_info,
         start_state=start_state,
         start_description=start_description,
+        resources=catalog,
     )
 
 

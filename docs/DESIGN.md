@@ -806,6 +806,28 @@ Small refinements to the sketches above, each with the reason. None changes a bo
 - `replay --video` wraps the emulator so it advances one frame at a time and keeps every
   n-th frame (M4); the GIF plays at emulated speed and is capped at about 1500 frames.
 - `view.html#N` opens the viewer at step N (M4), so a step can be linked.
+- **Screenshots are dropped in blocks, like history (M5).** §8.2 says images are kept only
+  for the last `image_turns` turns. Taken literally, that replaces one old screenshot with a
+  text stub on every request, which changes a message in the middle of the history each
+  time and defeats prompt caching (a cache hit needs an exact prefix). Instead up to
+  2 x `image_turns` turns carry a screenshot, then all but the last `image_turns` are
+  stubbed at once, so the prefix stays byte-stable between cuts. A test checks it.
+  `image_turns` must be at least 1.
+- An agent may define `preflight()` (M5); `run` calls it before creating the run directory,
+  so a missing API key is an exit-2 configuration error with no run directory. `check`
+  does not call it, so `check` needs no key.
+- `AgentContext.resources` carries the selected `ResourceCatalog` (M5). Resource
+  directories come from the game, observation adapters and action adapter
+  (`resources_path`), as §8.1 describes.
+- The runner rewrites `run.json`'s `agent` entry at the end of a run (M5), so the model name
+  the provider reported is recorded next to the one requested.
+- `agent/exchanges.jsonl` replaces inline image bytes with a short description and a hash
+  (M5), so an entry can be read; the images themselves are in `observations/`.
+- **Open (M5, for M6): thinking blocks and edited history.** Claude Haiku 5.5 thinks by
+  default, and this agent edits its history (block-wise trimming, screenshot stubs). Newer
+  Opus and Sonnet models reject edited history that contains thinking blocks with a 400;
+  the reference consulted does not list Haiku 5.5 among them. Unverified offline. If the
+  first live run fails this way, the fix belongs in `agents/llm.py` alone.
 - Ruff excludes Markdown (M0): current ruff formats Python inside Markdown code blocks and
   would rewrite these sketches.
 

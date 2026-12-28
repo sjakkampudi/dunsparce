@@ -170,3 +170,26 @@ def test_replay_saves_a_state_mid_walk(workdir: Path) -> None:
     emu.load_state(out.read_bytes())
     assert memory.position(emu) == (memory.REDS_HOUSE_1F, 7, 1)
     emu.close()
+
+
+def test_llm_stub_walks_out_with_a_resource_notes_and_a_rejection(workdir: Path) -> None:
+    assert main(["run", "experiments/red_exit_house_llm_stub.toml", "--set", 'rom.path=""']) == 0
+    run = max((workdir / "runs").iterdir(), key=lambda p: p.stat().st_mtime)
+    data = json.loads((run / "run.json").read_text())
+    assert data["stop_reason"] == "success"
+    assert data["agent"]["model"] == "stub"
+    assert {r["id"] for r in data["resources"]} == {
+        "pokemon_red/controls",
+        "gen1/overworld",
+        "gen1/type-chart",
+    }
+    steps = [json.loads(x) for x in (run / "events.jsonl").read_text().splitlines()]
+    steps = [e for e in steps if e["type"] == "step"]
+    assert steps[0]["info"]["resources_read"] == ["gen1/overworld"]
+    assert steps[0]["info"]["notes_updated"] is True
+    assert [e["step"] for e in steps if e["action_error"]] == [3]
+    exchanges = [
+        json.loads(x) for x in (run / "agent" / "exchanges.jsonl").read_text().splitlines()
+    ]
+    system = exchanges[0]["request"][0]["parts"][0]["content"]
+    assert "Leave your house" in system and "# Controls" in system

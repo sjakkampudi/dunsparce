@@ -13,6 +13,7 @@ from dunsparce.core.environment import Environment
 from dunsparce.core.evaluation import MilestoneEvaluator
 from dunsparce.core.limits import LimitTracker
 from dunsparce.core.protocols import Agent, EventSink
+from dunsparce.core.resources import ResourceCatalog
 from dunsparce.core.trace import RunDirectory, utc_now
 from dunsparce.core.types import (
     AgentContext,
@@ -52,6 +53,7 @@ class Runner:
         manifest: dict[str, Any] | None = None,
         checkpoint_every: int | None = None,
         clock: Callable[[], float] = time.monotonic,
+        resources: ResourceCatalog | None = None,
     ) -> None:
         self.env = env
         self.agent = agent
@@ -65,6 +67,7 @@ class Runner:
         self.manifest = manifest if manifest is not None else {}
         self.checkpoint_every = checkpoint_every
         self.clock = clock
+        self.resources = resources
         self.evaluator = MilestoneEvaluator(scenario, env.game, env.emulator)
         self.tracker: LimitTracker | None = None
         self.longest_unchanged = 0
@@ -146,6 +149,7 @@ class Runner:
             observation_parts=env.part_specs(),
             seed=self.seed,
             workdir=workdir,
+            resources=self.resources or ResourceCatalog(),
         )
         self.emit(
             {
@@ -236,6 +240,7 @@ class Runner:
             final_hash = self.env.state_hash()
         except Exception:  # noqa: BLE001 - the emulator may be the thing that failed
             final_hash = None
+        self.manifest["agent"] = dict(self.agent.identity)
         self.manifest.update(
             {
                 "ended_at": utc_now(),

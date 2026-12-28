@@ -104,7 +104,7 @@ class CounterGame:
     id = "counter"
     platform = "fake"
     rom_required = False
-    resources_path: Path | None = None
+    resources_path: Path | None = Path(__file__).parent / "resources"
 
     def identify(self, rom: bytes) -> RomInfo:
         return RomInfo(sha1=hashlib.sha1(rom).hexdigest(), title="counter (no ROM)")

@@ -1,0 +1,85 @@
+# The full LLM-agent path on Pokémon Red with the offline stub model: no key, no cost.
+# The script reads a resource, updates its notes, makes one deliberately invalid action,
+# and walks out of the house. Needs the ROM and the bedroom state.
+scenario = "pokemon_red/exit_house"
+seed = 0
+
+[rom]
+path = "roms/pokemon_red.gb"          # or set DUNSPARCE_ROM
+
+[emulator]
+type = "pyboy"
+
+[observation]
+parts = ["screen"]
+screen = { scale = 3 }
+
+[actions]
+type = "controller"
+max_sequence = 10
+
+[agent]
+type = "llm"
+model = "stub"
+history_turns = 20
+image_turns = 3
+
+[agent.stub]
+price = 0.0003                        # USD per request; "none" makes the model unpriced
+
+[[agent.stub.script]]
+thought = "I am in a bedroom. Let me read how doors and stairs work first."
+tool = "read_resource"
+args = { id = "gen1/overworld" }
+
+[[agent.stub.script]]
+thought = "Stairs are used by walking onto them. I will note the plan."
+tool = "update_notes"
+args = { text = "Plan: stairs at the top right of the bedroom, then the exit mat downstairs." }
+
+[[agent.stub.script]]
+thought = "The stairs are at the top right. I will step right and walk up."
+tool = "press_buttons"
+args = { buttons = ["RIGHT", "UP", "UP", "UP", "UP", "UP"] }
+
+[[agent.stub.script]]
+thought = "I am at the top of the room. Walking right onto the stairs."
+tool = "press_buttons"
+args = { buttons = ["RIGHT", "RIGHT", "RIGHT"] }
+
+[[agent.stub.script]]
+thought = "I am downstairs. Maybe I can jump to the door."
+tool = "press_buttons"
+args = { buttons = ["JUMP"] }
+
+[[agent.stub.script]]
+thought = "There is no jump button. The screen is still changing; I will wait for it."
+tool = "wait"
+args = { frames = 60 }
+
+[[agent.stub.script]]
+thought = "I am on the stairs on the ground floor. Walking down."
+tool = "press_buttons"
+args = { buttons = ["DOWN", "DOWN", "DOWN", "DOWN", "DOWN"] }
+
+[[agent.stub.script]]
+thought = "The door mat is to the left at the bottom. Lining up with it."
+tool = "press_buttons"
+args = { buttons = ["LEFT", "LEFT", "LEFT", "LEFT"] }
+
+[[agent.stub.script]]
+thought = "Walking out of the front door."
+tool = "press_buttons"
+args = { buttons = ["DOWN", "DOWN"] }
+
+[resources]
+pinned = ["pokemon_red/controls"]
+catalog = ["gen1/*"]
+
+[limits]
+steps = 20
+wall_seconds = 300
+spend_usd = 0.05
+
+[trace]
+checkpoint_every = 10

@@ -1,0 +1,50 @@
+# The LLM agent with the offline stub model, on the fake counter game. No ROM, no key, no cost.
+scenario = "counter/press_a"
+seed = 0
+
+[emulator]
+type = "fake"
+
+[observation]
+parts = ["screen"]
+screen = { scale = 3 }
+
+[actions]
+type = "controller"
+max_sequence = 10
+
+[agent]
+type = "llm"
+model = "stub"
+history_turns = 4
+image_turns = 2
+
+[agent.stub]
+price = 0.0002
+
+[[agent.stub.script]]
+thought = "Let me check how this game works before pressing anything."
+tool = "read_resource"
+args = { id = "counter/rules" }
+
+[[agent.stub.script]]
+thought = "Pressing A adds one. I will press it five times."
+tool = "press_buttons"
+args = { buttons = ["A", "A", "A", "A", "A"] }
+
+[[agent.stub.script]]
+thought = "The counter shows 5. I will note my progress."
+tool = "update_notes"
+args = { text = "Counter at 5 after one action. Five more A presses to win." }
+
+[[agent.stub.script]]
+thought = "Five more presses of A."
+tool = "press_buttons"
+args = { buttons = ["A", "A", "A", "A", "A"] }
+
+[resources]
+catalog = ["counter/*"]
+
+[limits]
+steps = 10
+spend_usd = 0.05
