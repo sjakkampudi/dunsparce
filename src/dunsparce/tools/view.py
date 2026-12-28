@@ -36,9 +36,14 @@ def build_view_data(record: RunRecord) -> dict[str, Any]:
 
     milestones_at: dict[int, list[str]] = {}
     errors_at: dict[int, list[str]] = {}
+    resumed_at: dict[int, list[str]] = {}
     for event in record.events:
         if event.get("type") == "milestone":
             milestones_at.setdefault(int(event.get("step", 0)), []).append(event["name"])
+        elif event.get("type") == "run_resumed":
+            resumed_at.setdefault(int(event.get("step", 0)), []).append(
+                "resumed" + ("" if event.get("agent_state") else " without agent state")
+            )
         elif event.get("type") == "error":
             errors_at.setdefault(int(event.get("step", 0) or 0), []).append(
                 event.get("message", "")
@@ -52,6 +57,7 @@ def build_view_data(record: RunRecord) -> dict[str, Any]:
             "action": None,
             "milestones": milestones_at.get(0, []),
             "errors": errors_at.get(0, []),
+            "resumed": resumed_at.get(0, []),
         }
     ]
     for event in record.steps:
@@ -76,6 +82,7 @@ def build_view_data(record: RunRecord) -> dict[str, Any]:
                 "observation": observation,
                 "milestones": milestones_at.get(n, []),
                 "errors": errors_at.get(n, []),
+                "resumed": resumed_at.get(n, []),
             }
         )
     m = record.manifest
@@ -170,6 +177,7 @@ steps.forEach((s, i) => {
   s.milestones.forEach(m => jumps.push([i, `★ ${m} (step ${s.step})`]));
   if (s.action_error) jumps.push([i, `✗ rejected at step ${s.step}`]);
   s.errors.forEach(() => jumps.push([i, `⚠ error at step ${s.step}`]));
+  (s.resumed || []).forEach(r => jumps.push([i, `↻ ${r} after step ${s.step}`]));
 });
 $("jumps").innerHTML = jumps.length ? jumps.map(([i, t]) => `<a data-i="${i}">${esc(t)}</a>`).join("") : "<span style='color:var(--muted)'>no milestones or errors</span>";
 $("jumps").onclick = e => { if (e.target.dataset.i) show(+e.target.dataset.i); };
@@ -209,6 +217,7 @@ function show(i) {
   }
   s.milestones.forEach(m => html += `<div class="label">Milestone</div><div class="milestone">★ ${esc(m)}</div>`);
   s.errors.forEach(m => html += `<div class="label">Error</div><div class="error">${esc(m)}</div>`);
+  (s.resumed || []).forEach(r => html += `<div class="label">Operator</div><div>↻ ${esc(r)} here</div>`);
   if (index === steps.length - 1 && index > 0) html += `<div class="label">Outcome</div><div>${esc(run.stop_reason)}</div>`;
   $("detail").innerHTML = html;
 }

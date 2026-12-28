@@ -29,8 +29,9 @@ IMAGE_TOKENS = 300  # a rough stand-in for one 480x432 screenshot
 
 def build_stub(
     options: Mapping[str, Any],
-) -> tuple[FunctionModel, Callable[[m.ModelResponse], Decimal | None], bool]:
-    """Return the model, its price function, and whether it reports cost."""
+) -> tuple[FunctionModel, Callable[[m.ModelResponse], Decimal | None], bool, dict[str, int]]:
+    """Return the model, its price function, whether it reports cost, and its mutable
+    position in the script (saved and restored with the agent)."""
     unknown = set(options) - {"script", "price"}
     if unknown:
         raise ValueError(f"agent.stub: unknown keys {sorted(unknown)}; expected script, price")
@@ -65,7 +66,7 @@ def build_stub(
     def cost(response: m.ModelResponse) -> Decimal | None:
         return price
 
-    return FunctionModel(respond, model_name="stub"), cost, price is not None
+    return FunctionModel(respond, model_name="stub"), cost, price is not None, position
 
 
 def _script(value: Any) -> list[dict[str, Any]]:

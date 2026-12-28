@@ -33,7 +33,17 @@ class PokemonRed:
 
     def state(self, emu: MemoryReader) -> dict[str, Any]:
         map_id, x, y = memory.position(emu)
-        return {"map_id": map_id, "x": x, "y": y}
+        return {
+            "map_id": map_id,
+            "x": x,
+            "y": y,
+            "party_count": memory.party_count(emu),
+            "badges": memory.badges(emu),
+            "got_starter": memory.event(emu, memory.EVENT_GOT_STARTER),
+            "got_parcel": memory.event(emu, memory.EVENT_GOT_OAKS_PARCEL),
+            "delivered_parcel": memory.event(emu, memory.EVENT_OAK_GOT_PARCEL),
+            "beat_brock": memory.event(emu, memory.EVENT_BEAT_BROCK),
+        }
 
     def state_recipes(self) -> Mapping[str, StateRecipe]:
         return states.RECIPES
@@ -52,5 +62,27 @@ class PokemonRed:
                 ],
                 success="pallet_town",
                 default_limits={"steps": 100},
-            )
+            ),
+            "pokemon_red/brock": Scenario(
+                id="pokemon_red/brock",
+                game=self.id,
+                start=bedroom,
+                goal="Win the Boulder Badge from Brock, the Gym Leader of Pewter City.",
+                # Map milestones hold from the first frame on the new map; map changes write
+                # the map id before the position (design §15), which these do not read.
+                milestones=[
+                    Milestone("starter", lambda s: s["got_starter"] and s["party_count"] >= 1),
+                    Milestone("viridian_city", lambda s: s["map_id"] == memory.VIRIDIAN_CITY),
+                    Milestone("got_parcel", lambda s: s["got_parcel"]),
+                    Milestone("delivered_parcel", lambda s: s["delivered_parcel"]),
+                    Milestone("viridian_forest", lambda s: s["map_id"] == memory.VIRIDIAN_FOREST),
+                    Milestone("pewter_city", lambda s: s["map_id"] == memory.PEWTER_CITY),
+                    Milestone(
+                        "boulder_badge",
+                        lambda s: bool(s["badges"] & (1 << memory.BOULDER_BADGE_BIT)),
+                    ),
+                ],
+                success="boulder_badge",
+                default_limits={"steps": 3000},
+            ),
         }

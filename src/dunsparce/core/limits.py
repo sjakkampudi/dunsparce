@@ -24,6 +24,35 @@ class LimitTracker:
         self.cost_usd: Decimal | None = Decimal(0)  # None once any cost was unknown
         self.cost_unknown_seen = False
 
+    def restore(self, saved: dict) -> None:
+        """Continue counting from a checkpoint's `counters` (see `counters()`)."""
+        self.steps = saved["steps"]
+        self.frames = saved["frames"]
+        self.invalid_actions = saved["invalid_actions"]
+        self.consecutive_invalid = saved["consecutive_invalid"]
+        self.requests = saved["requests"]
+        self.input_tokens = saved["input_tokens"]
+        self.output_tokens = saved["output_tokens"]
+        cost = saved["cost_usd"]
+        self.cost_usd = None if cost is None else Decimal(cost)
+        self.cost_unknown_seen = saved["cost_unknown_seen"]
+        self.started = self.clock() - saved["wall_seconds"]  # time already used still counts
+
+    def counters(self) -> dict:
+        """Everything needed to continue counting exactly, for checkpoints."""
+        return {
+            "steps": self.steps,
+            "frames": self.frames,
+            "invalid_actions": self.invalid_actions,
+            "consecutive_invalid": self.consecutive_invalid,
+            "requests": self.requests,
+            "input_tokens": self.input_tokens,
+            "output_tokens": self.output_tokens,
+            "cost_usd": None if self.cost_usd is None else str(self.cost_usd),
+            "cost_unknown_seen": self.cost_unknown_seen,
+            "wall_seconds": self.elapsed,
+        }
+
     @property
     def elapsed(self) -> float:
         return self.clock() - self.started

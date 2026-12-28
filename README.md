@@ -119,6 +119,7 @@ uv run dunsparce run <experiment> --set limits.steps=20 --set agent.image_turns=
 uv run dunsparce run <experiment> --label baseline
 uv run dunsparce run <experiment> --trials 3        # seeds seed..seed+2, one group id
 uv run dunsparce run --from runs/<id>              # the exact configuration of an earlier run
+uv run dunsparce resume runs/<id>                  # continue a stopped run from its checkpoint
 ```
 
 `--from` refuses if the ROM, the start state or a resource has changed since that run.
@@ -128,20 +129,32 @@ crashes, 3 for a replay that does not verify.
 ## Pursuing the Brock milestone
 
 The research goal is an agent that wins the Boulder Badge from Brock with no human input.
-It is not reachable with this release yet:
+The scenario `pokemon_red/brock` starts in the bedroom and records these milestones as they
+are first reached: `starter`, `viridian_city`, `got_parcel`, `delivered_parcel`,
+`viridian_forest`, `pewter_city`, `boulder_badge` (success). They are read from the game's
+memory by the evaluator; the agent sees only the screen.
 
-1. Run the live smoke test and a 30-step `exit_house` run (above), and record the measured
-   cost per decision. That number decides the step budget and model a Brock attempt can
-   afford within a $10–20 cap.
-2. Milestone M7 adds what an attempt needs: the `pokemon_red/brock` scenario with ordered
-   milestones (starter, Viridian City, parcel delivered, Viridian Forest, Pewter City,
-   badge) and the memory reads behind them, plus `dunsparce resume` for long runs.
-   One open issue must be settled first: memory read during a map change gives the new
-   map with the old coordinates (design §15).
-3. Then: copy `red_exit_house_haiku.toml` to a Brock experiment, raise `limits.steps`,
-   `wall_seconds` and `spend_usd`, keep `trace.checkpoint_every`, and run it. Use `view`
-   and `replay --to-step N --save-state` to turn the place where an attempt got stuck into
-   a new start state for the next configuration.
+```sh
+uv run dunsparce check experiments/red_brock_haiku.toml       # 3000 steps, 6 hours, $10 cap
+uv run --env-file .env dunsparce run experiments/red_brock_haiku.toml
+```
+
+A long run can be stopped with Ctrl-C at any time; the step under way finishes, and a
+checkpoint is written. Continue it, optionally with new limits:
+
+```sh
+uv run --env-file .env dunsparce resume runs/<id>
+uv run --env-file .env dunsparce resume runs/<id> --set limits.spend_usd=20
+```
+
+A run that stopped on a limit (steps, time, spend) can be resumed the same way. Each resume
+is recorded in `run.json` under `interventions`, with whether the agent's own state was
+restored; a run resumed without it is no longer comparable with uninterrupted ones.
+`replay` and `view` treat a resumed run as one run.
+
+When an attempt gets stuck, `view` shows where, and
+`replay runs/<id> --to-step N --save-state states/pokemon_red/<name>.state` turns that
+moment into a start state for trying the next configuration.
 
 ## What CI covers
 

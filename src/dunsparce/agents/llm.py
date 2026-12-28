@@ -95,11 +95,15 @@ class LLMAgent:
         self.sleep: Callable[[float], None] = time.sleep
 
         self._model: models.Model | None = None
+        self._stub_position: dict[str, int] | None = None
+        self._committed: bytes = b""  # the state after the last completed decision
         self._price: Callable[[m.ModelResponse], Decimal | None] = _response_price
         if model == "stub":
             from dunsparce.agents.llm_stub import build_stub
 
-            self._model, self._price, self.reports_cost = build_stub(stub or {})
+            self._model, self._price, self.reports_cost, self._stub_position = build_stub(
+                stub or {}
+            )
             self.identity: dict[str, str] = {"type": "llm", "model": "stub", "provider": "stub"}
         else:
             if stub:
@@ -141,12 +145,69 @@ class LLMAgent:
         self.turns = []
         self.step = 0
         self.exchanges_path = ctx.workdir / "exchanges.jsonl"
+        self._committed = self._serialize()
 
     def save(self) -> bytes | None:
-        return None  # resuming with agent state is M7
+        """The state after the last completed decision. A checkpoint taken while a decision
+        is under way (Ctrl-C during a model call) therefore never holds half a decision; the
+        requests of the unfinished decision are in exchanges.jsonl but not in the totals."""
+        return self._committed
 
     def load(self, state: bytes) -> None:
-        raise NotImplementedError("resuming the LLM agent is not implemented yet")
+        data = json.loads(state)
+        if data.get("version") != 1:
+            raise AgentError(f"unknown LLM agent state version {data.get('version')!r}")
+        self.step = data["step"]
+        self.notes = data["notes"]
+        self.identity.update(data.get("identity", {}))
+        if self._stub_position is not None and data.get("stub_position") is not None:
+            self._stub_position["next"] = data["stub_position"]
+        self.turns = [
+            Turn(
+                messages=list(m.ModelMessagesTypeAdapter.validate_python(t["messages"])),
+                pending_calls=[
+                    m.ToolCallPart(
+                        tool_name=c["tool_name"], args=c["args"], tool_call_id=c["tool_call_id"]
+                    )
+                    for c in t["pending_calls"]
+                ],
+                action_call_id=t["action_call_id"],
+                images_dropped=t["images_dropped"],
+            )
+            for t in data["turns"]
+        ]
+        self._committed = state
+
+    def _serialize(self) -> bytes:
+        return json.dumps(
+            {
+                "version": 1,
+                "step": self.step,
+                "notes": self.notes,
+                "identity": {k: v for k, v in self.identity.items() if k == "reported_model"},
+                "stub_position": None
+                if self._stub_position is None
+                else self._stub_position["next"],
+                "turns": [
+                    {
+                        "messages": m.ModelMessagesTypeAdapter.dump_python(
+                            turn.messages, mode="json"
+                        ),
+                        "pending_calls": [
+                            {
+                                "tool_name": c.tool_name,
+                                "args": c.args,
+                                "tool_call_id": c.tool_call_id,
+                            }
+                            for c in turn.pending_calls
+                        ],
+                        "action_call_id": turn.action_call_id,
+                        "images_dropped": turn.images_dropped,
+                    }
+                    for turn in self.turns
+                ],
+            }
+        ).encode()
 
     def close(self) -> None:
         pass
@@ -299,6 +360,7 @@ class LLMAgent:
         self, action: Action, thoughts: list[str], usage: _UsageSum, info: dict[str, Any]
     ) -> Decision:
         info["requests"] = usage.requests
+        self._committed = self._serialize()
         return Decision(
             action=action,
             thought="\n".join(thoughts) or None,

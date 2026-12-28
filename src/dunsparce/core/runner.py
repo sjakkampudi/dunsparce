@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import signal
 import tempfile
+import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -25,6 +28,42 @@ from dunsparce.core.types import (
     Scenario,
     StopReason,
 )
+
+RESUMABLE_LIMITS = frozenset(
+    {
+        StopReason.STEP_LIMIT,
+        StopReason.FRAME_LIMIT,
+        StopReason.TIME_LIMIT,
+        StopReason.SPEND_LIMIT,
+        StopReason.COST_UNKNOWN,
+        StopReason.INVALID_ACTIONS,
+    }
+)
+
+
+@dataclass(frozen=True)
+class ResumePoint:
+    """Where a resumed run continues: a checkpoint's emulator state, agent state and
+    counters."""
+
+    state: bytes
+    agent_state: bytes | None
+    meta: dict[str, Any]
+
+
+@contextmanager
+def held_interrupt(pending: list[int]) -> Iterator[None]:
+    """Hold Ctrl-C while the block runs and note it in `pending`, so a step is never cut off
+    half executed (a button still held, the step unrecorded). The caller acts on it after
+    the step is recorded."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    previous = signal.signal(signal.SIGINT, lambda signum, frame: pending.append(signum))
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, previous)
 
 
 @dataclass
@@ -54,6 +93,7 @@ class Runner:
         checkpoint_every: int | None = None,
         clock: Callable[[], float] = time.monotonic,
         resources: ResourceCatalog | None = None,
+        resume: ResumePoint | None = None,
     ) -> None:
         self.env = env
         self.agent = agent
@@ -68,9 +108,13 @@ class Runner:
         self.checkpoint_every = checkpoint_every
         self.clock = clock
         self.resources = resources
+        self.resume = resume
         self.evaluator = MilestoneEvaluator(scenario, env.game, env.emulator)
         self.tracker: LimitTracker | None = None
         self.longest_unchanged = 0
+        self.unchanged_streak = 0
+        self.last_checkpoint_step: int | None = None
+        self.last_action_error: str | None = None
         self.step_hashes: list[str] = []
 
     # -- events -----------------------------------------------------------------------------
@@ -99,10 +143,15 @@ class Runner:
             "frame": self.env.frame,
             "reason": reason,
             "totals": self.tracker.totals(),
+            "counters": self.tracker.counters(),
+            "longest_unchanged_screen_streak": self.longest_unchanged,
+            "unchanged_streak": self.unchanged_streak,
+            "last_action_error": self.last_action_error,
             "milestones": [vars(h) for h in self.evaluator.reached],
             "agent_state": agent_state is not None,
         }
         ref = self.run_dir.write_checkpoint(step, state, agent_state, meta)
+        self.last_checkpoint_step = step
         self.emit({"type": "checkpoint", "step": step, "ref": ref, "reason": reason})
 
     # -- the loop -----------------------------------------------------------------------------
@@ -113,14 +162,17 @@ class Runner:
         reason: StopReason | None = None
         error: str | None = None
         try:
+            start = self.resume.state if self.resume is not None else self.start_state
             try:
-                obs = self.env.reset(self.rom, self.start_state)
+                obs = self.env.reset(self.rom, start)
             except EmulatorError as exc:
                 error = str(exc)
                 reason = StopReason.EMULATOR_ERROR
                 obs = None
             if obs is not None:
                 reason, error = self._loop(obs, tracker)
+                if reason in RESUMABLE_LIMITS and self.last_checkpoint_step != self.env.step_count:
+                    self.checkpoint(reason.value)  # so `dunsparce resume` can raise the limit
         except KeyboardInterrupt:
             reason = StopReason.INTERRUPTED
             self.checkpoint("interrupted")
@@ -132,10 +184,18 @@ class Runner:
 
     def _loop(self, obs: Observation, tracker: LimitTracker) -> tuple[StopReason, str | None]:
         env = self.env
-        start = env.snapshot()
-        if self.run_dir is not None:
-            self.manifest["start_state_sha256"] = self.run_dir.write_start_state(start)
-            self.run_dir.write_frame(0, env.screen())
+        resume = self.resume
+        if resume is None:
+            if self.run_dir is not None:
+                self.manifest["start_state_sha256"] = self.run_dir.write_start_state(env.snapshot())
+                self.run_dir.write_frame(0, env.screen())
+        else:
+            meta = resume.meta
+            env.step_count, env.frame = meta["step"], meta["frame"]
+            tracker.restore(meta["counters"])
+            self.evaluator.reached = [MilestoneHit(**hit) for hit in meta["milestones"]]
+            self.longest_unchanged = meta.get("longest_unchanged_screen_streak", 0)
+            obs = env.observe(meta.get("last_action_error"))
         self.write_manifest()
 
         workdir = (
@@ -151,29 +211,40 @@ class Runner:
             workdir=workdir,
             resources=self.resources or ResourceCatalog(),
         )
-        self.emit(
-            {
-                "type": "run_started",
-                "run_id": self.manifest.get("run_id"),
-                "scenario": self.scenario.id,
-                "agent": dict(self.agent.identity).get("type", "agent"),
-                "seed": self.seed,
-                "start_state_hash": env.state_hash(),
-            }
-        )
+        common = {
+            "run_id": self.manifest.get("run_id"),
+            "scenario": self.scenario.id,
+            "agent": dict(self.agent.identity).get("type", "agent"),
+            "seed": self.seed,
+        }
+        if resume is None:
+            self.emit({"type": "run_started", **common, "start_state_hash": env.state_hash()})
+        else:
+            self.emit(
+                {
+                    "type": "run_resumed",
+                    **common,
+                    "step": env.step_count,
+                    "state_hash": env.state_hash(),
+                    "agent_state": resume.agent_state is not None,
+                }
+            )
         try:
             self.agent.setup(ctx)
+            if resume is not None and resume.agent_state is not None:
+                self.agent.load(resume.agent_state)
         except AgentError as exc:
             self.emit({"type": "error", "message": f"agent setup failed: {exc}", "step": 0})
             return StopReason.AGENT_ERROR, str(exc)
 
-        progress = self.evaluator.check(0, 0)
-        self._emit_milestones(progress.new)
-        if progress.success:
-            return StopReason.SUCCESS, None
+        if resume is None:
+            progress = self.evaluator.check(0, 0)
+            self._emit_milestones(progress.new)
+            if progress.success:
+                return StopReason.SUCCESS, None
 
         last_screen = env.screen_hash()
-        streak = 0
+        streak = resume.meta.get("unchanged_streak", 0) if resume is not None else 0
         while True:
             reason = tracker.exceeded()
             if reason is not None:
@@ -185,46 +256,53 @@ class Runner:
                 self.checkpoint("agent_error")
                 return StopReason.AGENT_ERROR, str(exc)
             tracker.add_usage(decision.usage)
-            try:
-                result = env.step(decision.action)
-            except EmulatorError as exc:
-                self.emit({"type": "error", "message": f"emulator: {exc}", "step": env.step_count})
-                return StopReason.EMULATOR_ERROR, str(exc)
-            tracker.add_step(result.frames, invalid=result.error is not None)
-            progress = self.evaluator.check(env.step_count, env.frame)
+            interrupted: list[int] = []
+            with held_interrupt(interrupted):
+                try:
+                    result = env.step(decision.action)
+                except EmulatorError as exc:
+                    message = f"emulator: {exc}"
+                    self.emit({"type": "error", "message": message, "step": env.step_count})
+                    return StopReason.EMULATOR_ERROR, str(exc)
+                tracker.add_step(result.frames, invalid=result.error is not None)
+                progress = self.evaluator.check(env.step_count, env.frame)
 
-            screen_hash = env.screen_hash()
-            streak = streak + 1 if screen_hash == last_screen else 0
-            last_screen = screen_hash
-            self.longest_unchanged = max(self.longest_unchanged, streak)
-            state_hash = env.state_hash()
-            self.step_hashes.append(state_hash)
+                screen_hash = env.screen_hash()
+                streak = streak + 1 if screen_hash == last_screen else 0
+                last_screen = screen_hash
+                self.longest_unchanged = max(self.longest_unchanged, streak)
+                self.unchanged_streak = streak
+                self.last_action_error = result.error
+                state_hash = env.state_hash()
+                self.step_hashes.append(state_hash)
 
-            event: dict[str, Any] = {
-                "type": "step",
-                "step": env.step_count,
-                "frame": env.frame,
-                "frames_advanced": result.frames,
-                "action": decision.action.to_json(),
-                "action_error": result.error,
-                "thought": decision.thought,
-                "info": dict(decision.info),
-                "usage": None if decision.usage is None else decision.usage.to_json(),
-                "totals": tracker.totals(),
-                "screen_hash": screen_hash,
-                "state_hash": state_hash,
-                "game_state": dict(progress.state),
-            }
-            if self.run_dir is not None:
-                event["observation"] = self.run_dir.record_parts(obs.parts)
-                event["frame_ref"] = self.run_dir.write_frame(env.step_count, env.screen())
-            self.emit(event)
-            self._emit_milestones(progress.new)
+                event: dict[str, Any] = {
+                    "type": "step",
+                    "step": env.step_count,
+                    "frame": env.frame,
+                    "frames_advanced": result.frames,
+                    "action": decision.action.to_json(),
+                    "action_error": result.error,
+                    "thought": decision.thought,
+                    "info": dict(decision.info),
+                    "usage": None if decision.usage is None else decision.usage.to_json(),
+                    "totals": tracker.totals(),
+                    "screen_hash": screen_hash,
+                    "state_hash": state_hash,
+                    "game_state": dict(progress.state),
+                }
+                if self.run_dir is not None:
+                    event["observation"] = self.run_dir.record_parts(obs.parts)
+                    event["frame_ref"] = self.run_dir.write_frame(env.step_count, env.screen())
+                self.emit(event)
+                self._emit_milestones(progress.new)
 
-            if self.checkpoint_every and env.step_count % self.checkpoint_every == 0:
-                self.checkpoint("periodic")
+                if self.checkpoint_every and env.step_count % self.checkpoint_every == 0:
+                    self.checkpoint("periodic")
             if progress.success:
                 return StopReason.SUCCESS, None
+            if interrupted:
+                raise KeyboardInterrupt
             obs = result.observation
 
     def _emit_milestones(self, hits: Sequence[MilestoneHit]) -> None:

@@ -193,3 +193,135 @@ def test_llm_stub_walks_out_with_a_resource_notes_and_a_rejection(workdir: Path)
     ]
     system = exchanges[0]["request"][0]["parts"][0]["content"]
     assert "Leave your house" in system and "# Controls" in system
+
+
+# -- M7 reads --------------------------------------------------------------------------------
+
+
+def _press_until(emu: PyBoyEmulator, button: str, done, limit: int) -> None:
+    for _ in range(limit):
+        if done():
+            return
+        press(emu, button)
+    raise AssertionError(f"gave up pressing {button} at {memory.position(emu)}")
+
+
+def test_party_count_and_starter_flag_change_when_the_starter_is_chosen(
+    red_rom_path: Path, bedroom_state: Path
+) -> None:
+    """Real play: out of the house, stopped by Oak, into the lab, first Poké Ball."""
+    emu = emulator_at(red_rom_path, bedroom_state)
+    assert memory.party_count(emu) == 0
+    assert not memory.event(emu, memory.EVENT_GOT_STARTER)
+    assert memory.badges(emu) == 0
+
+    press(emu, "RIGHT", *["UP"] * 5, *["RIGHT"] * 3)
+    emu.run(60)
+    press(emu, *["DOWN"] * 5, *["LEFT"] * 4, "DOWN", "DOWN")
+    emu.run(120)
+    _press_until(emu, "RIGHT", lambda: memory.position(emu)[1] >= 10, 10)
+    _press_until(emu, "UP", lambda: memory.position(emu)[2] <= 1, 10)  # Oak: "Hey! Wait!"
+    _press_until(emu, "B", lambda: memory.position(emu) == (memory.OAKS_LAB, 5, 3), 400)
+    start = memory.position(emu)
+    for _ in range(300):  # dismiss Oak's speech until the player can walk
+        press(emu, "B", "DOWN")
+        if memory.position(emu) != start:
+            break
+    assert memory.position(emu) == (memory.OAKS_LAB, 5, 4)
+    assert memory.party_count(emu) == 0
+
+    press(emu, "RIGHT", "UP")  # face the first Poké Ball on the table
+    # A answers YES to "do you want this Pokémon"; stop before the nickname prompt.
+    _press_until(emu, "A", lambda: memory.party_count(emu) == 1, 100)
+    assert memory.party_count(emu) == 1  # the ball has gone from the table
+    # At this moment the game has not yet set the starter flag (it does a few text boxes
+    # later), while the flags just before it in the same scene are already set.
+    assert not memory.event(emu, memory.EVENT_GOT_STARTER)
+    _press_until(emu, "B", lambda: memory.event(emu, memory.EVENT_GOT_STARTER), 60)
+    assert memory.party_count(emu) == 1
+    # The flag neighbours are untouched: the bit really is flag 0x22.
+    assert not memory.event(emu, memory.EVENT_GOT_STARTER + 1)
+    assert not memory.event(emu, memory.EVENT_OAK_GOT_PARCEL)
+    state = PokemonRed().state(emu)
+    assert state["got_starter"] and state["party_count"] == 1 and not state["beat_brock"]
+    emu.close()
+
+
+def _trainer_card(red_rom_path: Path, bedroom_state: Path, badge_byte: int):
+    emu = emulator_at(red_rom_path, bedroom_state)
+    emu._pyboy.memory[memory.OBTAINED_BADGES] = (
+        badge_byte  # test only: set, then let the game show it
+    )
+    press(emu, "START")
+    emu.run(20)
+    assert any("RED" in row for row in memory.screen_text(emu))
+    press(emu, "DOWN", "DOWN", "A")  # POKéMON, ITEM, RED: the trainer card
+    emu.run(60)
+    image = emu.screen().convert("RGB")
+    assert memory.badges(emu) == badge_byte
+    emu.close()
+    return image
+
+
+def test_badge_bits_show_on_the_trainer_card(red_rom_path: Path, bedroom_state: Path) -> None:
+    """The game draws each badge from its bit in wObtainedBadges: bit 0 replaces Brock's face
+    in slot 1 with the Boulder Badge, bit 1 changes slot 2."""
+    from PIL import ImageChops
+
+    none = _trainer_card(red_rom_path, bedroom_state, 0)
+    boulder = _trainer_card(red_rom_path, bedroom_state, 0b01)
+    cascade = _trainer_card(red_rom_path, bedroom_state, 0b10)
+    box_boulder = ImageChops.difference(none, boulder).getbbox()
+    box_cascade = ImageChops.difference(none, cascade).getbbox()
+    assert box_boulder is not None and box_cascade is not None
+    # Both changes are in the badge panel (lower half), Boulder's left of Cascade's.
+    assert box_boulder[1] > none.height // 2 and box_cascade[1] > none.height // 2
+    assert box_boulder[2] <= box_cascade[0]
+
+
+def _interrupt_on_call(n: int, monkeypatch: pytest.MonkeyPatch, cls) -> None:
+    original = cls.act
+    calls = {"n": 0}
+
+    def act(self, obs):
+        calls["n"] += 1
+        if calls["n"] == n:
+            raise KeyboardInterrupt
+        return original(self, obs)
+
+    monkeypatch.setattr(cls, "act", act)
+
+
+@pytest.mark.parametrize(
+    "experiment, agent_path",
+    [
+        ("red_exit_house_scripted.toml", "dunsparce.agents.scripted:ScriptedAgent"),
+        ("red_exit_house_llm_stub.toml", "dunsparce.agents.llm:LLMAgent"),
+    ],
+)
+def test_interrupted_red_run_resumes_to_the_same_end(
+    workdir: Path, monkeypatch: pytest.MonkeyPatch, experiment: str, agent_path: str
+) -> None:
+    import importlib
+
+    module, _, name = agent_path.partition(":")
+    cls = getattr(importlib.import_module(module), name)
+    args = ["run", f"experiments/{experiment}", "--set", 'rom.path=""']
+    assert main(args) == 0
+    whole = max((workdir / "runs").iterdir(), key=lambda p: p.stat().st_mtime)
+
+    with monkeypatch.context() as patch:
+        _interrupt_on_call(4, patch, cls)
+        assert main(args) == 0
+    broken = max((workdir / "runs").iterdir(), key=lambda p: p.stat().st_mtime)
+    assert json.loads((broken / "run.json").read_text())["stop_reason"] == "interrupted"
+
+    assert main(["resume", str(broken)]) == 0
+    a, b = (json.loads((r / "run.json").read_text()) for r in (whole, broken))
+    assert b["stop_reason"] == "success"
+    assert b["final_state_hash"] == a["final_state_hash"]
+    assert {k: v for k, v in b["totals"].items() if k != "wall_seconds"} == {
+        k: v for k, v in a["totals"].items() if k != "wall_seconds"
+    }
+    assert len(b["interventions"]) == 1
+    assert main(["replay", str(broken)]) == 0

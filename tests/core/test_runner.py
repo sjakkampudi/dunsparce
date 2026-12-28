@@ -138,7 +138,8 @@ def manifest_from(tmp_path: Path) -> dict:
 def test_periodic_checkpoints(tmp_path: Path) -> None:
     result = make_runner(tmp_path, ListAgent([PRESS_B]), steps=7, checkpoint_every=3).run()
     names = sorted(p.name for p in (result.run_dir / "checkpoints").glob("*.state"))
-    assert names == ["000003.state", "000006.state"]
+    # Periodic ones, plus a final one at the step limit so the run can be resumed.
+    assert names == ["000003.state", "000006.state", "000007.state"]
 
 
 def test_agent_never_receives_emulator_or_game(tmp_path: Path) -> None:
@@ -161,7 +162,14 @@ def test_run_artifacts_and_event_schema(tmp_path: Path) -> None:
         "000002.png",
     ]
     evs = events(result)
-    assert [e["type"] for e in evs] == ["run_started", "step", "milestone", "step", "run_ended"]
+    assert [e["type"] for e in evs] == [
+        "run_started",
+        "step",
+        "milestone",
+        "step",
+        "checkpoint",  # final, at the step limit
+        "run_ended",
+    ]
     step = evs[1]
     assert set(step) >= {
         "type",

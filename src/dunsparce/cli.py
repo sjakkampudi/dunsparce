@@ -24,9 +24,9 @@ from dunsparce.core.config import (
     load_toml,
 )
 from dunsparce.core.registry import UnknownComponent, resolve
-from dunsparce.core.runner import Runner, RunResult
+from dunsparce.core.runner import ResumePoint, Runner, RunResult
 from dunsparce.core.states import build_state
-from dunsparce.core.trace import ConsoleSink, JsonlSink, RunDirectory, new_run_id
+from dunsparce.core.trace import ConsoleSink, JsonlSink, RunDirectory, new_run_id, utc_now
 from dunsparce.core.types import AgentError
 from dunsparce.tools.replay import replay_run
 from dunsparce.tools.runs import (
@@ -86,6 +86,18 @@ def build_parser() -> argparse.ArgumentParser:
     check = sub.add_parser("check", help="assemble an experiment without running it")
     experiment_args(check)
 
+    resume = sub.add_parser("resume", help="continue a stopped run from its last checkpoint")
+    resume.add_argument("run", type=Path, help="run directory")
+    resume.add_argument(
+        "--set",
+        dest="overrides",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="override a configuration key, e.g. limits.steps=500 (repeatable)",
+    )
+    resume.add_argument("--window", action="store_true", help="show the game while it plays")
+
     replay = sub.add_parser("replay", help="re-execute a run and verify its state hashes")
     replay.add_argument("run", type=Path, help="run directory")
     replay.add_argument("--window", action="store_true", help="play it in the emulator window")
@@ -135,6 +147,9 @@ def run_assembly(
     label: str | None = None,
     group: str | None = None,
     trial: int | None = None,
+    run_dir: RunDirectory | None = None,
+    manifest: dict | None = None,
+    resume: ResumePoint | None = None,
 ) -> RunResult:
     config = assembly.config
     preflight = getattr(assembly.agent, "preflight", None)
@@ -143,8 +158,10 @@ def run_assembly(
             preflight()
         except AgentError as exc:
             raise ConfigError([f"agent: {exc}"]) from exc
-    run_id = new_run_id(assembly.scenario.id, assembly.agent.identity.get("type", "agent"))
-    run_dir = RunDirectory.create(Path(config.trace.dir), run_id)
+    if run_dir is None:
+        run_id = new_run_id(assembly.scenario.id, assembly.agent.identity.get("type", "agent"))
+        run_dir = RunDirectory.create(Path(config.trace.dir), run_id)
+        manifest = assembly.manifest(run_id, label=label, group=group, trial=trial)
     sinks = [JsonlSink(run_dir.path / "events.jsonl")]
     if config.trace.console if console is None else console:
         sinks.append(ConsoleSink())
@@ -158,9 +175,10 @@ def run_assembly(
         seed=config.seed,
         run_dir=run_dir,
         sinks=sinks,
-        manifest=assembly.manifest(run_id, label=label, group=group, trial=trial),
+        manifest=manifest,
         checkpoint_every=config.trace.checkpoint_every,
         resources=assembly.resources,
+        resume=resume,
     )
     return runner.run()
 
@@ -207,31 +225,100 @@ def assembly_from_run(path: Path, overrides: list[str]) -> tuple[Assembly, RunRe
     if problems:
         raise ConfigError(problems)
     assembly = assemble(raw)
-    m = previous.manifest
-    mismatches = []
-    if (m.get("rom") or {}).get("sha1") not in (None, assembly.rom_info.sha1):
-        mismatches.append(
-            f"ROM changed: {path} used {m['rom']['sha1']}, the configured ROM is "
-            f"{assembly.rom_info.sha1}"
-        )
-    recorded_start = (m.get("start") or {}).get("sha256")
+    mismatches = input_changes(previous, assembly)
+    recorded_start = (previous.manifest.get("start") or {}).get("sha256")
     current_start = assembly.start_description.get("sha256")
     if recorded_start and recorded_start != current_start:
         mismatches.append(
             f"start state changed: {path} started from {recorded_start}, "
             f"the current state is {current_start}"
         )
-    current = {r["id"]: r["sha256"] for r in assembly.resources.records()}
-    for recorded in m.get("resources") or []:
-        if current.get(recorded["id"]) != recorded["sha256"]:
-            mismatches.append(
-                f"resource {recorded['id']!r} changed since {path} "
-                f"(recorded {recorded['sha256'][:12]}, now {str(current.get(recorded['id']))[:12]})"
-            )
     if mismatches:
         assembly.close()
         raise ConfigError(mismatches)
     return assembly, previous
+
+
+def input_changes(previous: RunRecord, assembly: Assembly) -> list[str]:
+    """The ROM and resources a run used, compared with what is configured now."""
+    m, path = previous.manifest, previous.path
+    changes = []
+    if (m.get("rom") or {}).get("sha1") not in (None, assembly.rom_info.sha1):
+        changes.append(
+            f"ROM changed: {path} used {m['rom']['sha1']}, the configured ROM is "
+            f"{assembly.rom_info.sha1}"
+        )
+    current = {r["id"]: r["sha256"] for r in assembly.resources.records()}
+    for recorded in m.get("resources") or []:
+        if current.get(recorded["id"]) != recorded["sha256"]:
+            changes.append(
+                f"resource {recorded['id']!r} changed since {path} "
+                f"(recorded {recorded['sha256'][:12]}, now {str(current.get(recorded['id']))[:12]})"
+            )
+    return changes
+
+
+def cmd_resume(args: argparse.Namespace) -> int:
+    record = _load(args.run)
+    m = record.manifest
+    if m.get("stop_reason") == "success":
+        raise ConfigError([f"{record.path} already ended with success; nothing to resume"])
+    checkpoints = sorted((record.path / "checkpoints").glob("*.json"))
+    if not checkpoints:
+        raise ConfigError([f"{record.path} has no checkpoint to resume from"])
+    meta = json.loads(checkpoints[-1].read_text())
+    last_step = record.steps[-1]["step"] if record.steps else 0
+    if meta["step"] != last_step or "counters" not in meta:
+        message = (
+            f"the latest checkpoint of {record.path} is at step {meta['step']}, but the run "
+            f"recorded {last_step} steps; only a run whose last step was checkpointed "
+            "(Ctrl-C, an agent error, or a checkpoint on its final step) can be resumed"
+        )
+        raise ConfigError([message])
+    state = checkpoints[-1].with_suffix(".state").read_bytes()
+    agent_file = checkpoints[-1].with_suffix(".agent")
+    agent_state = agent_file.read_bytes() if agent_file.is_file() else None
+
+    overrides = list(args.overrides) + (["emulator.window=true"] if args.window else [])
+    raw = copy.deepcopy(m.get("config") or {})
+    problems = apply_overrides(raw, overrides)
+    if problems:
+        raise ConfigError(problems)
+    assembly = assemble(raw, start_state=(state, {"type": "checkpoint", "step": meta["step"]}))
+    try:
+        changes = input_changes(record, assembly)
+        if changes:
+            raise ConfigError(changes)
+        if agent_state is None:
+            print(
+                "warning: the agent saved no state; it resumes from scratch and this run is "
+                "no longer comparable with uninterrupted ones",
+                file=sys.stderr,
+            )
+        manifest = dict(m)
+        manifest.setdefault("interventions", []).append(
+            {
+                "type": "resume",
+                "time": utc_now(),
+                "at_step": meta["step"],
+                "checkpoint": f"checkpoints/{checkpoints[-1].stem}",
+                "previous_stop_reason": m.get("stop_reason"),
+                "agent_state": agent_state is not None,
+                "overrides": overrides,
+            }
+        )
+        manifest["config"] = assembly.resolved
+        manifest["limits"] = assembly.resolved["limits"]
+        print(f"resuming {record.path.name} at step {meta['step']}")
+        run_assembly(
+            assembly,
+            run_dir=RunDirectory(record.path),
+            manifest=manifest,
+            resume=ResumePoint(state, agent_state, meta),
+        )
+    finally:
+        assembly.close()
+    return EXIT_OK
 
 
 def cmd_check(args: argparse.Namespace) -> int:
@@ -348,6 +435,7 @@ def cmd_runs(args: argparse.Namespace) -> int:
 
 COMMANDS = {
     "run": cmd_run,
+    "resume": cmd_resume,
     "check": cmd_check,
     "state": cmd_state,
     "replay": cmd_replay,

@@ -52,6 +52,10 @@ class Environment:
             self.frame += frames
         return StepResult(observation=self._observe(error), frames=frames, error=error)
 
+    def observe(self, error: str | None = None) -> Observation:
+        """The current observation, without advancing (used when resuming)."""
+        return self._observe(error)
+
     def _observe(self, error: str | None) -> Observation:
         parts: dict[str, Part] = {}
         for observer in self.observers:

@@ -1,0 +1,40 @@
+# Claude Haiku 5.5 from the bedroom to the Boulder Badge. A long, paid run: check the limits
+# before starting. Needs the ROM, the bedroom state and ANTHROPIC_API_KEY.
+#   uv run --env-file .env dunsparce run experiments/red_brock_haiku.toml
+# Stop it with Ctrl-C at any time and continue with: uv run dunsparce resume runs/<id>
+scenario = "pokemon_red/brock"
+seed = 0
+
+[rom]
+path = "roms/pokemon_red.gb"          # or set DUNSPARCE_ROM
+
+[emulator]
+type = "pyboy"
+
+[observation]
+parts = ["screen"]
+screen = { scale = 3 }
+
+[actions]
+type = "controller"
+max_sequence = 10
+
+[agent]
+type = "llm"
+model = "anthropic:claude-haiku-5-5"
+history_turns = 20
+image_turns = 3
+max_tokens = 8000
+
+[resources]
+pinned = ["pokemon_red/controls"]
+catalog = ["gen1/*"]
+
+[limits]
+steps = 3000
+wall_seconds = 21600                  # six hours
+spend_usd = 10.00
+consecutive_invalid = 10
+
+[trace]
+checkpoint_every = 25

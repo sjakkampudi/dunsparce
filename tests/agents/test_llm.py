@@ -70,7 +70,7 @@ class Scripted:
     def __call__(self, messages: list[m.ModelMessage], info: AgentInfo) -> m.ModelResponse:
         self.requests.append(messages)
         item = self.responses[min(len(self.requests) - 1, len(self.responses) - 1)]
-        if isinstance(item, Exception):
+        if isinstance(item, BaseException):
             raise item
         return item() if callable(item) else item
 
@@ -78,6 +78,7 @@ class Scripted:
 def make_agent(
     tmp_path: Path, script: Scripted, price: Decimal | None = Decimal("0.01"), **options
 ) -> LLMAgent:
+    tmp_path.mkdir(parents=True, exist_ok=True)
     agent = LLMAgent(model="anthropic:claude-haiku-5-5", **options)
     agent._model = FunctionModel(script, model_name="scripted")
     agent._price = lambda response: price
@@ -443,3 +444,60 @@ def test_other_warnings_pass_through(tmp_path: Path) -> None:
     with pytest.warns(UserWarning, match="something else"):
         decision = agent.act(obs(0))
     assert "thinking_dropped" not in decision.info
+
+
+# -- save and load ------------------------------------------------------------------------------
+
+
+def test_saved_agent_sends_the_same_next_request(tmp_path: Path) -> None:
+    """Restore a saved agent into a fresh one: its next request is the one the original
+    would have sent, notes, history, pending tool results and screenshot stubs included."""
+    responses = [
+        respond(call("update_notes", {"text": "stairs top right"})),
+        respond(m.TextPart(content="up"), call("press_buttons", {"buttons": ["UP"]}, 2)),
+        respond(call("press_buttons", {"buttons": ["A"]}, 3)),
+    ]
+    original_script = Scripted(*responses)
+    original = make_agent(tmp_path / "a", original_script, history_turns=3, image_turns=1)
+    for step in range(4):
+        original.act(obs(step))
+    saved = original.save()
+
+    copy_script = Scripted(respond(PRESS_A))
+    copy = make_agent(tmp_path / "b", copy_script, history_turns=3, image_turns=1)
+    copy.load(saved)
+    assert copy.notes == "stairs top right" and copy.step == 4
+
+    original.act(obs(4))
+    copy.act(obs(4))
+    assert comparable(copy_script.requests[-1]) == comparable(original_script.requests[-1])
+
+
+def test_save_during_a_decision_holds_the_last_complete_one(tmp_path: Path) -> None:
+    script = Scripted(respond(PRESS_A), KeyboardInterrupt())
+    agent = make_agent(tmp_path, script)
+    agent.act(obs(0))
+    after_first = agent.save()
+    with pytest.raises(KeyboardInterrupt):
+        agent.act(obs(1))  # Ctrl-C during the model call
+    assert agent.save() == after_first
+
+
+def test_stub_position_is_saved(tmp_path: Path) -> None:
+    stub = {
+        "price": 0,
+        "script": [
+            {"thought": "one", "tool": "wait", "args": {"frames": 1}},
+            {"thought": "two", "tool": "wait", "args": {"frames": 2}},
+            {"thought": "three", "tool": "wait", "args": {"frames": 3}},
+        ],
+    }
+    ctx = AgentContext("g", ControllerActions(BUTTONS).specs(), {}, 0, tmp_path, CATALOG)
+    first = LLMAgent(model="stub", stub=stub)
+    first.setup(ctx)
+    first.act(obs(0))
+    first.act(obs(1))
+    second = LLMAgent(model="stub", stub=stub)
+    second.setup(ctx)
+    second.load(first.save())
+    assert second.act(obs(2)).thought == "three"

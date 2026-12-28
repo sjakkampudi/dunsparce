@@ -839,6 +839,27 @@ Small refinements to the sketches above, each with the reason. None changes a bo
 - Credentials (M6): Pydantic AI's Anthropic provider reads only `ANTHROPIC_API_KEY`, so the
   README documents a key in a gitignored `.env` (`uv run --env-file .env ...`). An
   `ant auth login` sign-in alone is not picked up by this path.
+- Brock reads (M7): party count, badges and event flags. Every address was checked against
+  pret's `pokered.sym`; event flag n is byte `wEventFlags + n // 8`, bit `n % 8`, as pret's
+  macros compute it. Verified the mixed way the operator chose: party count and the event-flag
+  mechanism by a real scripted route to the starter; badges by setting the byte in a test and
+  checking the game's trainer card draws the Boulder Badge in slot 1 (and bit 1 in slot 2).
+  The parcel and Brock flags use the same mechanism with flag numbers from pret's
+  `event_constants.asm`; they were not reached by play.
+- The Brock milestones are map ids and flags, not positions, so the map-change issue above
+  (new map, old coordinates for about 25 frames) does not affect them.
+- Ctrl-C is held while a step executes and is recorded (M7): the step finishes, its event and
+  any checkpoint are written, then the run ends `interrupted`. A Ctrl-C while the agent is
+  deciding still stops at once. If that step also reached success, success wins.
+- A run that stops on a limit writes a final checkpoint (M7), so `resume` can continue it
+  with a higher limit. `resume` needs the last recorded step to be checkpointed; resuming
+  from an earlier checkpoint (which would discard recorded steps) is deferred.
+- Agents save their state as of their last completed decision (M7): the LLM agent's history,
+  notes and, for the stub, its script position; the random agent's generator; the scripted
+  and replay agents' positions. A Ctrl-C during a model call therefore never saves half a
+  decision; that decision's requests stay in `exchanges.jsonl` but not in the totals.
+- `resume` appends to the same run directory and records `interventions` in `run.json`
+  (M7); the viewer marks the step after which a run was resumed.
 - Ruff excludes Markdown (M0): current ruff formats Python inside Markdown code blocks and
   would rewrite these sketches.
 

@@ -13,7 +13,7 @@ Source of truth for interfaces: `docs/DESIGN.md` (section numbers below refer to
 | M4 Watch and compare | Done, checked by the person, committed | Gate green. Pre-checked by the agent on fakes and on the ROM: `runs` lists every run; `view` rendered in headless Chrome (start frame, step 10 and the final step show frame, thought, action, usage, the agent's view and milestones); `replay` prints `verified 6 steps` for the scripted Red run; `replay --window` opened a real window (10 s; the agent cannot see it) and echoed each decision; `--video` wrote a captioned GIF (frames inspected); an edited action is caught at its step with exit 3; `runs --diff` on `--label a` vs `--label b --set actions.max_sequence=5` prints exactly those two keys. |
 | M5 LLM agent, offline | Done, checked by the person, committed; one human-check line amended (screenshots dropped in blocks, see notes) | Gate green (158 passed, 11 `rom` skipped; `-m rom` 11 passed). `grep -rl pydantic_ai src/dunsparce --include=*.py` prints only `agents/llm.py` and `agents/llm_stub.py`. Pre-checked by the agent: the stub Red run with `--window` ends `success` (real window, the agent cannot see it); `view` rendered in headless Chrome shows thoughts, the resource read and the rejected action on their steps, with running tokens and cost; `run.json` records model `stub`, resource ids and hashes, `screen` as `human`, the controller actions and memory `notes`; `exchanges.jsonl` has one entry per request with the goal and controls in the system prompt; `spend_usd=0.001` stops with `spend_limit`; `price=none` with a spend limit is refused at assembly (exit 2); without `ANTHROPIC_API_KEY`, `check` passes and `run` exits 2 naming the key, with no run directory. |
 | M6 Live smoke test and README | Done, checked by the person, committed; README cost table left blank (see notes) | Gate green (164 passed, 12 skipped). Agent checks: `pytest -m live` skipped without `DUNSPARCE_LIVE=1`; `--trials 3` gave seeds 0, 1, 2 and one group id; every README command needing no key run from a fresh clone. Person's live checks: the live test, a 30-step Haiku 5.5 run (`success` in 11 steps, 12 requests, $0.0043, reported model `claude-haiku-5-5`), `view` and `replay`. |
-| M7 | Not started (after the MVP) | — |
+| M7 Brock readiness | Done, checked by the person, committed | Gate green (176 passed, 16 skipped); `-m rom` 15 passed. New reads (party count, badges, starter, parcel and Brock flags) verified the mixed way (design §15); each new address and flag number changed by ±1 makes a test fail. The fake interrupt-and-resume test matches an uninterrupted run in totals, every step's state hash and the final hash; the same holds on the ROM for the scripted and stub Red runs. `dunsparce check experiments/red_brock_haiku.toml` exits 0 without a key. Pre-checked by the agent: the stub run with `--window`, Ctrl-C at step 4 (sent by `timeout -s INT`), `resume --window` continued and ended `success`, `run.json` records one intervention, replay verifies. |
 
 Notes and open issues found so far:
 
@@ -34,9 +34,8 @@ Notes and open issues found so far:
 - A display is available in this WSL2 environment (`DISPLAY=:0`, WSLg), so the M3/M4 window
   checks may be executable by the agent rather than only by a person.
 - M2: PyBoy hashes depend on whether the last frame of a tick was rendered, and refuse
-  save/load while a button is held; see design §15. The CI runner has not been tried with
-  PyBoy yet: `pysdl2-dll` ships the SDL binaries and the tests use the null window, so it
-  should need no display, but that is unverified until the first push.
+  save/load while a button is held; see design §15. CI on GitHub passed on the first push
+  (commit 06710c3), PyBoy tests included, with no display.
 - **M3 open issue: the last frame of `exit_house` shows the house fading out, not Pallet
   Town.** The human check "The last PNG in `runs/<id>/frames/` shows Pallet Town" fails as
   written. Cause: design §15, warps observed mid-transition. Options:
@@ -60,6 +59,9 @@ Notes and open issues found so far:
   fill it in yet. The first live run measured about 4,535 input tokens (cached included),
   451 output tokens and $0.00039 per decision; design §3 item 2's image-token estimate is
   still unconfirmed.
+- M7: the parcel and Brock flags are verified only through the shared flag mechanism and
+  pret's flag numbers, not by reaching them in play (the operator's choice of the mixed
+  approach). The first real Brock attempt is the operator's decision and spend.
 - Commits: one per milestone, made only after the operator has run its human check (decided 28 Dec 2026). M0 and M1 were committed before that rule.
 - "Pre-checked by the agent" means the agent ran the human-check commands and read the
   output. It does not replace the person's check.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import random
 from collections.abc import Mapping
 from decimal import Decimal
@@ -34,10 +35,12 @@ class RandomAgent:
         )
 
     def save(self) -> bytes | None:
-        return None
+        version, internal, gauss = self.rng.getstate()
+        return json.dumps({"version": version, "internal": list(internal), "gauss": gauss}).encode()
 
     def load(self, state: bytes) -> None:
-        raise NotImplementedError
+        data = json.loads(state)
+        self.rng.setstate((data["version"], tuple(data["internal"]), data["gauss"]))
 
     def close(self) -> None:
         pass
