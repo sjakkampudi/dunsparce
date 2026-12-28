@@ -75,4 +75,5 @@ def describe_map(pyboy: PyBoy) -> str:
     name = MAP_NAMES.get(map_id, f"map {map_id}")
     rows = ["".join(row) for row in map_grid(pyboy)]
     facing = red_memory.facing(pyboy)
-    return "\n".join([f"{name}, x={x} y={y}, facing {facing}", *rows])
+    door = ", standing on a D" if (x, y) in red_memory.warps(pyboy) else ""
+    return "\n".join([f"{name}, x={x} y={y}, facing {facing}{door}", *rows])

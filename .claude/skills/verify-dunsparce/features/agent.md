@@ -23,5 +23,6 @@ Preconditions: the ROM is installed. A live run needs the developer's key and co
 ## Gotchas
 
 - Never print, save or ask for the API key.
+- The first real runs (Haiku 5.5, 2026-12-28) reached the lab in 26 and 20 calls, but views taken while a door was loading mixed two maps and swallowed presses. Tools now wait. When a model seems confused, read `messages.json` for a wrong view before blaming the model.
 - A scripted player reaching the lab says nothing about whether a model can.
 - The text view is only as good as the reads in [memory.md](memory.md). Run `uv run evidence` after changing `red_view.py`.

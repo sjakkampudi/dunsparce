@@ -7,7 +7,8 @@ from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
 from dunsparce.agent import play_to_lab, save_run
-from dunsparce.starter import OAKS_LAB, new_game, position
+from dunsparce.red_view import describe_screen
+from dunsparce.starter import OAKS_LAB, new_game, position, walk
 
 ROUTE = [
     *[("up", 5), ("right", 3)],  # stairs
@@ -98,3 +99,45 @@ def test_an_api_error_on_the_first_call_is_raised(emulator):
 
     with pytest.raises(ModelHTTPError):
         play(emulator, respond)
+
+
+def test_a_press_through_a_door_returns_the_new_map(red):
+    """The game changes the map number before the position and the drawing. A view taken in
+    between mixes two maps, which confused the first real runs."""
+    new_game(red)
+    walk(red, ("up", 5), ("right", 2))
+
+    def respond(messages, info):
+        return ModelResponse(
+            [ToolCallPart("press_buttons", {"buttons": ["right", "down"]})]
+        )
+
+    result, _ = play(red, respond, max_steps=1, view="text")
+
+    (part,) = result.messages[-1].parts
+    assert part.content[1].startswith("Red's house 1F, x=7 y=2")  # "down" was not lost
+    red.wait(120)
+    assert part.content[1] == describe_screen(red.pyboy)
+
+
+@pytest.mark.parametrize("rooms", [1, 2])
+def test_every_view_matches_the_loaded_map(red, rooms):
+    """Through the stairs, and through the front door."""
+    new_game(red)
+    path = ["up"] * 5 + ["right"] * 3
+    if rooms == 2:
+        path += ["down"] * 6 + ["left"] * 5 + ["down"]
+    views = []
+
+    def respond(messages, info):
+        return press(path[len(messages) // 2])
+
+    result, _ = play(red, respond, max_steps=len(path), view="text")
+    for message in result.messages[2::2]:
+        views += [part.content[1].splitlines() for part in message.parts]
+    # The player is always drawn in the middle, and the first map shown is the bedroom.
+    assert all(view[5][4] == "@" for view in views)
+    assert views[-1][0].startswith("Red's house 1F" if rooms == 1 else "Pallet Town")
+    if rooms == 2:
+        assert any("standing on a D" in view[0] for view in views)
+        assert views[-1][4] == "..##D##..."

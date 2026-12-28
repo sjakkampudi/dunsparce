@@ -51,7 +51,7 @@ async def press_buttons(
     screen. In the overworld, one press of a direction moves one tile, or only turns
     the player if they were facing another way."""
     for button in buttons:
-        ctx.deps.press(button)
+        ctx.deps.press_and_load(button)
     return [f"Pressed {', '.join(buttons)}", view(ctx.deps)]
 
 

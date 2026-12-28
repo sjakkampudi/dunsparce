@@ -10,7 +10,7 @@ from typing import Literal, get_args
 from pyboy import PyBoy
 
 from dunsparce import red_memory
-from dunsparce.emulator import Button, Emulator
+from dunsparce.emulator import LOAD_FRAMES, Button, Emulator
 from dunsparce.pokemon_red import Pokemon, read_state
 
 Starter = Literal["charmander", "squirtle", "bulbasaur"]
@@ -58,7 +58,7 @@ def walk(emulator: Emulator, *path: tuple[Button, int]) -> None:
                 limit=20,
             )
             if position(emulator)[0] != before[0]:
-                emulator.wait(90)  # map transition, and the step out of a door
+                emulator.wait(LOAD_FRAMES)  # includes the step out of a door
 
 
 def dismiss_text_then_step(emulator: Emulator, direction: Button) -> None:

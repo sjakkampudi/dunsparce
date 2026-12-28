@@ -44,5 +44,6 @@ Preconditions: `uv run evidence --doctor` passes.
 - Not covered yet: wild and lost battles, a party of more than one, and any map beyond Pallet Town. Prove them before relying on them.
 - People and the player are drawn 4 pixels above their square, so boxes look slightly low. Someone mid-step is already counted on the square they are entering.
 - `species_id` is the game's internal number, not the Pokédex number: Charmander is 176, not 4.
+- Going through a door, `CURRENT_MAP` changes first, and position, doors, people and walls follow about a second later. Read them only after `LOAD_FRAMES`.
 - At the nickname prompt the party has one entry full of zeros. The game fills it in after the answer.
 - The map shows people and objects as `N`, including Poké Balls and books.

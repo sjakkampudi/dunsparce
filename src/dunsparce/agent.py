@@ -21,6 +21,7 @@ from pydantic_ai.models import Model
 from pydantic_ai.models.anthropic import AnthropicModelSettings
 from pydantic_ai.usage import RunUsage
 
+from dunsparce import red_memory
 from dunsparce.emulator import Emulator
 from dunsparce.red_view import describe_screen
 from dunsparce.starter import OAKS_LAB, position
@@ -42,7 +43,8 @@ TEXT_VIEW = """
 You see the game as text. In the overworld it is a map of the squares around you:
 @ you, . walkable, # blocked, D door, stairs or exit, N person or object.
 Each character is one step. Up is towards the top, and x grows right, y grows down.
-Step onto a D to use it; for one at the edge of a room, keep walking the same way.
+Step onto a D to use it. If you are standing on one and still here, it is an exit in the
+edge of the room: walk into that edge.
 More of the area appears as you move. Take a screenshot only if the text is unclear."""
 
 GOAL = """\
@@ -74,6 +76,7 @@ async def play_to_lab(
     """Run the agent until the game's memory says it is in the lab. The model's own claim
     of success is ignored. The "text" view is built from game memory; "screen" is pixels."""
     emulator.describe = describe_screen if view == "text" else None
+    emulator.scene = lambda pyboy: red_memory.position(pyboy).map_id
     agent = Agent(
         model,
         deps_type=Emulator,

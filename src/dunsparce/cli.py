@@ -175,11 +175,12 @@ def agent() -> None:
     folder = new_folder("agent")
     save_run(result, folder)
     usage = result.usage
-    cost = "unknown" if usage.cost is None else f"${usage.cost:.3f}"
+    cost = "not priced" if usage.cost is None else f"${usage.cost:.3f}"
     print(
         f"\n{'REACHED THE LAB' if result.reached else 'DID NOT REACH THE LAB'}: {result.reason}"
     )
-    print(f"{usage.requests} model calls, {usage.tool_calls} tool calls, cost {cost}")
+    print(f"{usage.requests} model calls, {usage.tool_calls} tool calls, cost: {cost}")
+    print(f"tokens: {usage.input_tokens:,} in, {usage.output_tokens:,} out")
     print(f"Recording: {folder}")
     raise SystemExit(not result.reached)
 

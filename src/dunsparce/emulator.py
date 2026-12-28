@@ -9,6 +9,8 @@ from pyboy import PyBoy
 
 Button = Literal["a", "b", "start", "select", "up", "down", "left", "right"]
 
+LOAD_FRAMES = 90
+
 
 class Emulator:
     def __init__(self, rom: str | Path):
@@ -20,6 +22,8 @@ class Emulator:
         self.slots: dict[str, bytes] = {}
         # Describes the current game's screen as text. None: tools return screenshots.
         self.describe: Callable[[PyBoy], str] | None = None
+        # Identifies the current scene, so that tools can wait while a new one loads.
+        self.scene: Callable[[PyBoy], int] | None = None
 
     def __enter__(self):
         return self
@@ -38,6 +42,14 @@ class Emulator:
             raise ValueError("hold must be positive and shorter than frames")
         self.pyboy.button(button, delay=hold)
         self.wait(frames)
+
+    def press_and_load(self, button: Button) -> None:
+        """Press a button and, if that leads to a new scene, wait until it has loaded.
+        Until then the game ignores input and its memory mixes the old and new scenes."""
+        before = self.scene(self.pyboy) if self.scene else None
+        self.press(button)
+        if self.scene and self.scene(self.pyboy) != before:
+            self.wait(LOAD_FRAMES)
 
     def snapshot(self) -> bytes:
         buffer = io.BytesIO()
