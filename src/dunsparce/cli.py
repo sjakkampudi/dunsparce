@@ -1,13 +1,17 @@
 """Command-line entry point.
 
-Exit codes: 0 for any orderly stop, 2 for configuration errors, 1 for crashes.
+Exit codes: 0 for any orderly stop, 2 for configuration errors, 1 for crashes, 3 when a
+replay does not reproduce its run.
 """
 
 from __future__ import annotations
 
 import argparse
+import copy
+import json
 import os
 import sys
+import webbrowser
 from pathlib import Path
 
 from dunsparce.core.config import (
@@ -22,8 +26,18 @@ from dunsparce.core.registry import UnknownComponent, resolve
 from dunsparce.core.runner import Runner, RunResult
 from dunsparce.core.states import build_state
 from dunsparce.core.trace import ConsoleSink, JsonlSink, RunDirectory, new_run_id
+from dunsparce.tools.replay import replay_run
+from dunsparce.tools.runs import (
+    RunNotFound,
+    RunRecord,
+    diff_runs,
+    iter_runs,
+    load_run,
+    summary_line,
+)
+from dunsparce.tools.view import write_view
 
-EXIT_OK, EXIT_CRASH, EXIT_CONFIG = 0, 1, 2
+EXIT_OK, EXIT_CRASH, EXIT_CONFIG, EXIT_MISMATCH = 0, 1, 2, 3
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -32,8 +46,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", metavar="command")
 
-    def experiment_args(p: argparse.ArgumentParser) -> None:
-        p.add_argument("experiment", type=Path, help="experiment TOML file")
+    def experiment_args(p: argparse.ArgumentParser, optional: bool = False) -> None:
+        p.add_argument(
+            "experiment", type=Path, nargs="?" if optional else None, help="experiment TOML file"
+        )
         p.add_argument(
             "--set",
             dest="overrides",
@@ -44,7 +60,15 @@ def build_parser() -> argparse.ArgumentParser:
         )
 
     run = sub.add_parser("run", help="run an experiment")
-    experiment_args(run)
+    experiment_args(run, optional=True)
+    run.add_argument("--label", help="a name for this run, shown by `dunsparce runs`")
+    run.add_argument(
+        "--from",
+        dest="from_run",
+        type=Path,
+        metavar="RUN",
+        help="re-run the exact resolved configuration of an earlier run",
+    )
     run.add_argument(
         "--window",
         action="store_true",
@@ -52,6 +76,24 @@ def build_parser() -> argparse.ArgumentParser:
     )
     check = sub.add_parser("check", help="assemble an experiment without running it")
     experiment_args(check)
+
+    replay = sub.add_parser("replay", help="re-execute a run and verify its state hashes")
+    replay.add_argument("run", type=Path, help="run directory")
+    replay.add_argument("--window", action="store_true", help="play it in the emulator window")
+    replay.add_argument("--speed", type=float, help="playback speed for --window and --video")
+    replay.add_argument("--video", type=Path, metavar="OUT.gif", help="write a captioned GIF")
+    replay.add_argument("--to-step", type=int, metavar="N", help="stop after step N")
+    replay.add_argument(
+        "--save-state", type=Path, metavar="PATH", help="save the state reached (with --to-step)"
+    )
+
+    view = sub.add_parser("view", help="write a self-contained view.html for a run")
+    view.add_argument("run", type=Path, help="run directory")
+    view.add_argument("--no-open", action="store_true", help="do not open it in a browser")
+
+    runs = sub.add_parser("runs", help="list runs, or compare two")
+    runs.add_argument("--dir", type=Path, default=Path("runs"), help="runs directory")
+    runs.add_argument("--diff", nargs=2, type=Path, metavar=("A", "B"), help="compare two runs")
 
     state = sub.add_parser("state", help="manage start states")
     state_sub = state.add_subparsers(dest="state_command", metavar="action", required=True)
@@ -77,7 +119,9 @@ def load_assembly(path: Path, overrides: list[str]) -> Assembly:
     return assembly
 
 
-def run_assembly(assembly: Assembly, *, console: bool | None = None) -> RunResult:
+def run_assembly(
+    assembly: Assembly, *, console: bool | None = None, label: str | None = None
+) -> RunResult:
     config = assembly.config
     run_id = new_run_id(assembly.scenario.id, assembly.agent.identity.get("type", "agent"))
     run_dir = RunDirectory.create(Path(config.trace.dir), run_id)
@@ -94,7 +138,7 @@ def run_assembly(assembly: Assembly, *, console: bool | None = None) -> RunResul
         seed=config.seed,
         run_dir=run_dir,
         sinks=sinks,
-        manifest=assembly.manifest(run_id),
+        manifest=assembly.manifest(run_id, label=label),
         checkpoint_every=config.trace.checkpoint_every,
     )
     return runner.run()
@@ -102,12 +146,52 @@ def run_assembly(assembly: Assembly, *, console: bool | None = None) -> RunResul
 
 def cmd_run(args: argparse.Namespace) -> int:
     overrides = list(args.overrides) + (["emulator.window=true"] if args.window else [])
-    assembly = load_assembly(args.experiment, overrides)
+    label = args.label
+    if args.from_run is not None:
+        if args.experiment is not None:
+            raise ConfigError(["give an experiment file or --from, not both"])
+        assembly, previous = assembly_from_run(args.from_run, overrides)
+        label = label or previous.manifest.get("label")
+    elif args.experiment is None:
+        raise ConfigError(["give an experiment file, or --from <run>"])
+    else:
+        assembly = load_assembly(args.experiment, overrides)
     try:
-        run_assembly(assembly)
+        run_assembly(assembly, label=label)
     finally:
         assembly.close()
     return EXIT_OK
+
+
+def assembly_from_run(path: Path, overrides: list[str]) -> tuple[Assembly, RunRecord]:
+    """Assemble the recorded configuration of a run, refusing if its inputs changed."""
+    try:
+        previous = load_run(path)
+    except RunNotFound as exc:
+        raise ConfigError([str(exc)]) from exc
+    raw = copy.deepcopy(previous.manifest.get("config") or {})
+    problems = apply_overrides(raw, overrides)
+    if problems:
+        raise ConfigError(problems)
+    assembly = assemble(raw)
+    m = previous.manifest
+    mismatches = []
+    if (m.get("rom") or {}).get("sha1") not in (None, assembly.rom_info.sha1):
+        mismatches.append(
+            f"ROM changed: {path} used {m['rom']['sha1']}, the configured ROM is "
+            f"{assembly.rom_info.sha1}"
+        )
+    recorded_start = (m.get("start") or {}).get("sha256")
+    current_start = assembly.start_description.get("sha256")
+    if recorded_start and recorded_start != current_start:
+        mismatches.append(
+            f"start state changed: {path} started from {recorded_start}, "
+            f"the current state is {current_start}"
+        )
+    if mismatches:
+        assembly.close()
+        raise ConfigError(mismatches)
+    return assembly, previous
 
 
 def cmd_check(args: argparse.Namespace) -> int:
@@ -155,7 +239,81 @@ def cmd_state(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-COMMANDS = {"run": cmd_run, "check": cmd_check, "state": cmd_state}
+def _load(path: Path) -> RunRecord:
+    try:
+        return load_run(path)
+    except RunNotFound as exc:
+        raise ConfigError([str(exc)]) from exc
+
+
+def cmd_replay(args: argparse.Namespace) -> int:
+    if args.save_state is not None and args.to_step is None:
+        raise ConfigError(["--save-state needs --to-step N"])
+    record = _load(args.run)
+    echo = print if args.window else None
+    outcome = replay_run(
+        record,
+        window=args.window,
+        speed=args.speed,
+        to_step=args.to_step,
+        save_state=args.save_state,
+        video=args.video,
+        echo=echo,
+    )
+    if outcome.mismatch is not None:
+        step, expected, got = outcome.mismatch
+        print(
+            f"MISMATCH at step {step}: recorded state {str(expected)[:16]}, "
+            f"replayed {str(got)[:16]}",
+            file=sys.stderr,
+        )
+        print(
+            "The ROM, emulator version or adapter timing differs from the recorded run, "
+            "or its events.jsonl was edited.",
+            file=sys.stderr,
+        )
+        return EXIT_MISMATCH
+    print(f"verified {outcome.replayed} steps")
+    if outcome.saved_state is not None:
+        print(f"saved state: {outcome.saved_state}")
+    if outcome.video is not None:
+        print(f"video: {outcome.video}")
+    return EXIT_OK
+
+
+def cmd_view(args: argparse.Namespace) -> int:
+    out = write_view(_load(args.run))
+    print(f"wrote {out}")
+    if not args.no_open:
+        webbrowser.open(out.resolve().as_uri())
+    return EXIT_OK
+
+
+def cmd_runs(args: argparse.Namespace) -> int:
+    if args.diff:
+        a, b = (_load(p) for p in args.diff)
+        rows = diff_runs(a, b)
+        if not rows:
+            print("no differences in label, configuration or assistance")
+        for key, x, y in rows:
+            print(f"{key}: {json.dumps(x)} -> {json.dumps(y)}")
+        return EXIT_OK
+    records = list(iter_runs(args.dir))
+    if not records:
+        print(f"no runs in {args.dir}")
+    for record in records:
+        print(summary_line(record))
+    return EXIT_OK
+
+
+COMMANDS = {
+    "run": cmd_run,
+    "check": cmd_check,
+    "state": cmd_state,
+    "replay": cmd_replay,
+    "view": cmd_view,
+    "runs": cmd_runs,
+}
 
 
 def main(argv: list[str] | None = None) -> int:

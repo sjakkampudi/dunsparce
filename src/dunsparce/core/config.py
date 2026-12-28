@@ -211,7 +211,7 @@ class Assembly:
     def environment(self) -> Environment:
         return Environment(self.emulator, self.game, self.observers, self.actions)
 
-    def manifest(self, run_id: str) -> dict[str, Any]:
+    def manifest(self, run_id: str, label: str | None = None) -> dict[str, Any]:
         specs = self.actions.specs()
         parts = {}
         for observer in self.observers:
@@ -220,6 +220,7 @@ class Assembly:
         return {
             "schema_version": SCHEMA_VERSION,
             "run_id": run_id,
+            "label": label,
             "scenario": self.scenario.id,
             "game": self.game.id,
             "seed": self.config.seed,
@@ -258,8 +259,17 @@ def _jsonable_limits(limits: Limits) -> dict[str, Any]:
     return out
 
 
-def assemble(raw: Mapping[str, Any], *, base_dir: Path | None = None) -> Assembly:
-    """Validate a configuration and build every component, reporting all problems at once."""
+def assemble(
+    raw: Mapping[str, Any],
+    *,
+    base_dir: Path | None = None,
+    start_state: tuple[bytes, dict[str, Any]] | None = None,
+) -> Assembly:
+    """Validate a configuration and build every component, reporting all problems at once.
+
+    `start_state` (bytes and a description) replaces the scenario's own start, for replay.
+    """
+    start_override = start_state
     base_dir = base_dir or Path.cwd()
     problems: list[str] = []
     resolved = dict(raw)
@@ -389,7 +399,9 @@ def assemble(raw: Mapping[str, Any], *, base_dir: Path | None = None) -> Assembl
     # Start state.
     start_state = None
     start_description: dict[str, Any] = {"type": "power_on"}
-    if isinstance(scenario.start, StateFile):
+    if start_override is not None:
+        start_state, start_description = start_override
+    elif isinstance(scenario.start, StateFile):
         path = scenario.start.path
         path = path if path.is_absolute() else base_dir / path
         hint = f"; build it with: dunsparce state build {scenario.game}/{path.stem}"

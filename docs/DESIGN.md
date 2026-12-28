@@ -798,6 +798,14 @@ Small refinements to the sketches above, each with the reason. None changes a bo
   a frame that still shows the house fading out. Position-based milestones (M7) could
   misfire in the same window. No RAM flag for "warp in progress" was found by a quick
   search; see the plan's status notes for the options.
+- `replay`, `view` and `runs` live in `dunsparce/tools/` (M4): they read run directories
+  and are not part of the core loop. Replay swaps the recorded agent for `ReplayAgent` after
+  assembly and starts from the run's `start.state`, through the normal runner.
+- `replay` exits 3 when the replay does not reproduce the recorded state hashes (M4),
+  distinct from configuration errors (2) and crashes (1).
+- `replay --video` wraps the emulator so it advances one frame at a time and keeps every
+  n-th frame (M4); the GIF plays at emulated speed and is capped at about 1500 frames.
+- `view.html#N` opens the viewer at step N (M4), so a step can be linked.
 - Ruff excludes Markdown (M0): current ruff formats Python inside Markdown code blocks and
   would rewrite these sketches.
 

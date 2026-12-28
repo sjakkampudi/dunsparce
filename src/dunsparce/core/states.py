@@ -44,24 +44,45 @@ def build_state(
 ) -> tuple[Path, str]:
     emulator.load(rom)
     recipe.build(emulator)
-    data = emulator.save_state()
     path = state_path(game_id, recipe.name, root)
+    digest = write_state(
+        path,
+        emulator,
+        rom_sha1=rom_sha1,
+        game_id=game_id,
+        made_by=f"dunsparce state build {game_id}/{recipe.name}",
+        description=recipe.description,
+    )
+    return path, digest
+
+
+def write_state(
+    path: Path,
+    emulator: Emulator,
+    *,
+    rom_sha1: str,
+    game_id: str,
+    made_by: str,
+    description: str,
+) -> str:
+    """Save the emulator's current state with its sidecar and a picture of the screen."""
+    data = emulator.save_state()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
     digest = hashlib.sha256(data).hexdigest()
     sidecar = {
         "game": game_id,
-        "name": recipe.name,
+        "name": path.stem,
         "sha256": digest,
         "rom_sha1": rom_sha1,
         "emulator": {"name": emulator.name, "version": emulator.version},
-        "made_by": f"dunsparce state build {game_id}/{recipe.name}",
-        "description": recipe.description,
+        "made_by": made_by,
+        "description": description,
         "created_at": utc_now(),
     }
     sidecar_path(path).write_text(json.dumps(sidecar, indent=2) + "\n")
     emulator.screen().save(path.with_suffix(".png"))
-    return path, digest
+    return digest
 
 
 def load_state_file(

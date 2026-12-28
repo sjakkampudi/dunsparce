@@ -151,3 +151,22 @@ def test_window_gives_the_same_final_state(workdir: Path) -> None:
         hashes.append(data["final_state_hash"])
         assert data["display"]["window"] is bool(extra)
     assert hashes[0] == hashes[1]
+
+
+def test_replay_verifies_the_scripted_run_and_writes_video(workdir: Path) -> None:
+    assert main(["run", "experiments/red_exit_house_scripted.toml", "--set", 'rom.path=""']) == 0
+    run = max((workdir / "runs").iterdir(), key=lambda p: p.stat().st_mtime)
+    assert main(["replay", str(run), "--video", str(workdir / "walk.gif")]) == 0
+    assert (workdir / "walk.gif").stat().st_size > 0
+
+
+def test_replay_saves_a_state_mid_walk(workdir: Path) -> None:
+    assert main(["run", "experiments/red_exit_house_scripted.toml", "--set", 'rom.path=""']) == 0
+    run = max((workdir / "runs").iterdir(), key=lambda p: p.stat().st_mtime)
+    out = workdir / "states" / "pokemon_red" / "downstairs.state"
+    assert main(["replay", str(run), "--to-step", "3", "--save-state", str(out)]) == 0
+    emu = PyBoyEmulator()
+    emu.load(Path(__import__("os").environ["DUNSPARCE_ROM"]).read_bytes())
+    emu.load_state(out.read_bytes())
+    assert memory.position(emu) == (memory.REDS_HOUSE_1F, 7, 1)
+    emu.close()

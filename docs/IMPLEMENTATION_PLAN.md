@@ -10,7 +10,8 @@ Source of truth for interfaces: `docs/DESIGN.md` (section numbers below refer to
 | M1 Walking skeleton | Done, committed | Gate green (50 tests). Human-check commands pre-checked by the agent (one frame viewed, traces compared by script); awaiting the person's check. |
 | M2 Real emulator | Done, checked by the person, committed | Gate green (74 tests). `pytest -k contract -v` pre-checked by the agent: 16 passed, 8 contract tests × 2 emulators. `roms/` unchanged across the full test run. Planting a rendering regression makes the window-hash tests fail. |
 | M3 Pokémon Red end to end | Done, checked by the person, committed; human check amended for the warp fade (see notes) | Gate green (94 passed, 8 `rom` skipped). The state-file start path (`state build`, sidecar checks, assembly, runner start) is also covered offline on the fake game (`counter/from_state`); no generic test refers to Pokémon. Pre-checked by the agent: `state build` twice gives the same hash; `pytest -m rom -v` 8 passed; scripted run ends `success`; `--window` opened a real SDL window (10 s real time; the agent cannot see it) with the same final state hash as headless; random 30 steps ends `step_limit`; missing ROM exits 2 naming it (checked with `--set rom.path`, not by moving the ROM). Without the ROM, the gate passes and `-m rom` reports 8 skipped. Each memory address changed by ±1 makes the `rom` tests fail. `dunsparce play` skipped (optional). |
-| M4–M6 | Not started | — |
+| M4 Watch and compare | Done, checked by the person, committed | Gate green. Pre-checked by the agent on fakes and on the ROM: `runs` lists every run; `view` rendered in headless Chrome (start frame, step 10 and the final step show frame, thought, action, usage, the agent's view and milestones); `replay` prints `verified 6 steps` for the scripted Red run; `replay --window` opened a real window (10 s; the agent cannot see it) and echoed each decision; `--video` wrote a captioned GIF (frames inspected); an edited action is caught at its step with exit 3; `runs --diff` on `--label a` vs `--label b --set actions.max_sequence=5` prints exactly those two keys. |
+| M5–M6 | Not started | — |
 
 Notes and open issues found so far:
 
@@ -34,11 +35,14 @@ Notes and open issues found so far:
   Town.** The human check "The last PNG in `runs/<id>/frames/` shows Pallet Town" fails as
   written. Cause: design §15, warps observed mid-transition. Options:
   (a) keep success as designed ("current map is Pallet Town") and change the check to expect
-  the fade (Pallet Town then shows in replay, M4); (b) a Pokémon-specific predicate that
+  the fade; (b) a Pokémon-specific predicate that
   also requires the coordinates to have been rewritten; (c) find and cite a pret/pokered
   flag for "warp in progress" and expose it in `Game.state`; (d) input-readiness / settle
   detection in the controller, which the design defers (T5). Decided by the operator on
   28 Dec 2026: (a). Revisit with (c) before M7's position-based milestones.
+- M4: in the label check, run `b` (`max_sequence=5`) ends with `agent_error`, not
+  `success`: the script's first action presses six buttons, which the controller now rejects,
+  so the script runs out before the door. That is correct behaviour; the diff is unaffected.
 - Commits: one per milestone, made only after the operator has run its human check (decided 28 Dec 2026). M0 and M1 were committed before that rule.
 - "Pre-checked by the agent" means the agent ran the human-check commands and read the
   output. It does not replace the person's check.
@@ -124,7 +128,7 @@ Human check (needs the ROM at `roms/pokemon_red.gb`, no key):
 - `uv run dunsparce state build pokemon_red/bedroom`: prints the state path and its hash. Run it again: same hash.
 - `uv run pytest -m rom -v`: passes, nothing skipped.
 - `uv run dunsparce run experiments/red_exit_house_scripted.toml --window`: a Game Boy window opens, the player walks downstairs and out of the front door, the console prints each step, the run ends with `success`.
-- The last PNG in `runs/<id>/frames/` shows the house fading out: success is judged from memory the moment the map becomes Pallet Town, before the screen fades in (decided 28 Dec 2026, option (a) below). Pallet Town itself is visible in `replay` (M4).
+- The last PNG in `runs/<id>/frames/` shows the house fading out: success is judged from memory the moment the map becomes Pallet Town, before the screen fades in (decided 28 Dec 2026, option (a) below). Replay (M4) also ends on that frame, since it stops at the last recorded step.
 - `uv run dunsparce run experiments/red_exit_house_random.toml --set limits.steps=30`: ends with `step_limit`; frames show the player wandering.
 - `mv roms/pokemon_red.gb /tmp/ && uv run dunsparce check experiments/red_exit_house_scripted.toml; mv /tmp/pokemon_red.gb roms/`: exit 2 with a message naming the missing ROM.
 
