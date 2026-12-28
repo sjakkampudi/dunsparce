@@ -18,6 +18,7 @@ from dunsparce.core.types import (
     PartSpec,
     RomInfo,
     Scenario,
+    StateRecipe,
 )
 
 
@@ -53,6 +54,7 @@ class Game(Protocol):
     def identify(self, rom: bytes) -> RomInfo: ...  # raises ValueError on an unknown ROM
     def state(self, emu: MemoryReader) -> dict[str, Any]: ...  # privileged
     def scenarios(self) -> Mapping[str, Scenario]: ...
+    def state_recipes(self) -> Mapping[str, StateRecipe]: ...  # for `dunsparce state build`
 
 
 @runtime_checkable

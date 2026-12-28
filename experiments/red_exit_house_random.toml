@@ -1,0 +1,27 @@
+# A seeded random agent in the bedroom. Expected to wander and stop on the step limit.
+scenario = "pokemon_red/exit_house"
+seed = 0
+
+[rom]
+path = "roms/pokemon_red.gb"          # or set DUNSPARCE_ROM
+
+[emulator]
+type = "pyboy"
+
+[observation]
+parts = ["screen"]
+screen = { scale = 3 }
+
+[actions]
+type = "controller"
+max_sequence = 10
+
+[agent]
+type = "random"
+
+[limits]
+steps = 100
+wall_seconds = 600
+
+[trace]
+checkpoint_every = 50

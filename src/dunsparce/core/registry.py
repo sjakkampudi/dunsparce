@@ -15,6 +15,7 @@ REGISTRY: dict[str, dict[str, str]] = {
     },
     "game": {
         "counter": "dunsparce.testing.fake:CounterGame",
+        "pokemon_red": "dunsparce.games.pokemon_red.game:PokemonRed",
     },
     "observation": {
         "screen": "dunsparce.observations.screen:ScreenObservation",
@@ -24,6 +25,7 @@ REGISTRY: dict[str, dict[str, str]] = {
     },
     "agent": {
         "random": "dunsparce.agents.random:RandomAgent",
+        "scripted": "dunsparce.agents.scripted:ScriptedAgent",
     },
 }
 

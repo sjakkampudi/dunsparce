@@ -101,3 +101,79 @@ def test_different_seed_different_actions(workdir: Path) -> None:
     main(["run", "experiments/fake_random.toml", "--set", "limits.steps=5", "--set", "seed=1"])
     a, b = run_dirs(workdir)
     assert (a / "events.jsonl").read_text() != (b / "events.jsonl").read_text()
+
+
+def test_state_build_errors(workdir: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["state", "build", "counter/nope"]) == 2
+    assert "unknown state 'counter/nope' (known: counter/three_a)" in capsys.readouterr().err
+    assert main(["state", "build", "zelda/x"]) == 2
+    assert "unknown game type 'zelda'" in capsys.readouterr().err
+
+
+def test_state_build_requires_the_rom_of_rom_games(
+    workdir: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dunsparce.core import registry
+
+    monkeypatch.setitem(registry.REGISTRY["game"], "romgame", "tests_cli_support:RomGame")
+    (workdir / "tests_cli_support.py").write_text(
+        "from dunsparce.testing.fake import CounterGame\n"
+        "class RomGame(CounterGame):\n"
+        "    id = 'romgame'\n"
+        "    rom_required = True\n"
+    )
+    monkeypatch.syspath_prepend(str(workdir))
+    monkeypatch.delenv("DUNSPARCE_ROM", raising=False)
+    assert main(["state", "build", "romgame/three_a"]) == 2
+    assert "ROM not found: roms/romgame.gb" in capsys.readouterr().err
+
+
+def from_state(*extra: str) -> list[str]:
+    return ["experiments/fake_random.toml", "--set", 'scenario="counter/from_state"', *extra]
+
+
+def test_state_start_end_to_end(workdir: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # Before the state exists, assembly says how to build it.
+    assert main(["check", *from_state()]) == 2
+    assert "dunsparce state build counter/three_a" in capsys.readouterr().err
+
+    assert main(["state", "build", "counter/three_a"]) == 0
+    first = capsys.readouterr().out
+    assert main(["state", "build", "counter/three_a"]) == 0
+    assert capsys.readouterr().out == first  # same bytes, same hash
+    state = workdir / "states" / "counter" / "three_a.state"
+    assert state.exists() and state.with_suffix(".json").exists()
+
+    assert main(["run", *from_state("--set", "limits.steps=2")]) == 0
+    (run,) = run_dirs(workdir)
+    manifest = json.loads((run / "run.json").read_text())
+    assert manifest["start"]["type"] == "state_file"
+    assert manifest["start"]["sha256"] == manifest["start_state_sha256"]
+    assert (run / "start.state").read_bytes() == state.read_bytes()
+    # The run begins where the state left off: A already pressed three times.
+    events = [json.loads(x) for x in (run / "events.jsonl").read_text().splitlines()]
+    assert events[1] == {**events[1], "type": "milestone", "name": "first_a", "step": 0}
+    first_step = next(e for e in events if e["type"] == "step")
+    assert first_step["game_state"]["a_presses"] >= 3
+
+
+def test_state_sidecar_mismatch_is_refused(
+    workdir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["state", "build", "counter/three_a"]) == 0
+    sidecar = workdir / "states" / "counter" / "three_a.json"
+    data = json.loads(sidecar.read_text())
+    data["emulator"]["version"] = "0"
+    sidecar.write_text(json.dumps(data))
+    capsys.readouterr()
+    assert main(["run", *from_state()]) == 2
+    assert "was made with fake 0, not fake 1" in capsys.readouterr().err
+    assert run_dirs(workdir) == []
+
+
+def test_window_flag_is_an_emulator_option(
+    workdir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The fake emulator has no window, so --window is a configuration error for it.
+    assert main(["run", "experiments/fake_random.toml", "--window"]) == 2
+    assert "emulator: unknown option 'window'" in capsys.readouterr().err

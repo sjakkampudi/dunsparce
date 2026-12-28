@@ -169,6 +169,15 @@ class Progress:
 
 
 @dataclass(frozen=True)
+class StateRecipe:
+    """A scripted route from power-on to a start state, provided by a game."""
+
+    name: str
+    description: str
+    build: Callable[[Any], None]  # takes a loaded Emulator at power-on
+
+
+@dataclass(frozen=True)
 class RomInfo:
     sha1: str
     title: str

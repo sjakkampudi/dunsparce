@@ -15,7 +15,7 @@ from typing import Any
 from PIL import Image, ImageDraw
 
 from dunsparce.core.protocols import MemoryReader
-from dunsparce.core.types import Milestone, PowerOn, RomInfo, Scenario
+from dunsparce.core.types import Milestone, PowerOn, RomInfo, Scenario, StateFile, StateRecipe
 
 BUTTONS = ("A", "B", "START", "SELECT", "UP", "DOWN", "LEFT", "RIGHT")
 
@@ -113,19 +113,46 @@ class CounterGame:
         counts = emu.read(PRESS_COUNTERS, len(BUTTONS))
         return {"a_presses": counts[0], "b_presses": counts[1]}
 
+    def state_recipes(self) -> Mapping[str, StateRecipe]:
+        return {
+            "three_a": StateRecipe(
+                name="three_a",
+                description="A pressed three times from power-on.",
+                build=_press_a_three_times,
+            )
+        }
+
     def scenarios(self) -> Mapping[str, Scenario]:
+        milestones = [
+            Milestone("first_a", lambda s: s["a_presses"] >= 1),
+            Milestone("five_a", lambda s: s["a_presses"] >= 5),
+            Milestone("ten_a", lambda s: s["a_presses"] >= 10),
+        ]
         return {
             "counter/press_a": Scenario(
                 id="counter/press_a",
                 game="counter",
                 start=PowerOn(),
                 goal="Press the A button ten times.",
-                milestones=[
-                    Milestone("first_a", lambda s: s["a_presses"] >= 1),
-                    Milestone("five_a", lambda s: s["a_presses"] >= 5),
-                    Milestone("ten_a", lambda s: s["a_presses"] >= 10),
-                ],
+                milestones=milestones,
                 success="ten_a",
                 default_limits={"steps": 100},
-            )
+            ),
+            # Exercises the state-file start path with no ROM: build the state first with
+            # `dunsparce state build counter/three_a`.
+            "counter/from_state": Scenario(
+                id="counter/from_state",
+                game="counter",
+                start=StateFile(Path("states/counter/three_a.state")),
+                goal="Press the A button ten times.",
+                milestones=milestones,
+                success="ten_a",
+                default_limits={"steps": 100},
+            ),
         }
+
+
+def _press_a_three_times(emu: FakeEmulator) -> None:
+    for _ in range(3):
+        emu.run(8, ("A",))
+        emu.run(16)

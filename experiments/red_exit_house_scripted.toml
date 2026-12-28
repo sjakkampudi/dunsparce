@@ -1,0 +1,58 @@
+# A fixed walk from the bedroom out of the front door. Needs the ROM and the bedroom state:
+#   uv run dunsparce state build pokemon_red/bedroom
+scenario = "pokemon_red/exit_house"
+seed = 0
+
+[rom]
+path = "roms/pokemon_red.gb"          # or set DUNSPARCE_ROM
+
+[emulator]
+type = "pyboy"
+
+[observation]
+parts = ["screen"]
+screen = { scale = 3 }
+
+[actions]
+type = "controller"
+max_sequence = 10
+
+[agent]
+type = "scripted"
+
+[[agent.script]]
+action = "press_buttons"
+args = { buttons = ["RIGHT", "UP", "UP", "UP", "UP", "UP"] }
+thought = "Step around the console, then walk up to the top of the bedroom."
+
+[[agent.script]]
+action = "press_buttons"
+args = { buttons = ["RIGHT", "RIGHT", "RIGHT"] }
+thought = "Walk right onto the stairs."
+
+[[agent.script]]
+action = "wait"
+args = { frames = 60 }
+thought = "Let the move downstairs finish."
+
+[[agent.script]]
+action = "press_buttons"
+args = { buttons = ["DOWN", "DOWN", "DOWN", "DOWN", "DOWN"] }
+thought = "Walk down from the stairs."
+
+[[agent.script]]
+action = "press_buttons"
+args = { buttons = ["LEFT", "LEFT", "LEFT", "LEFT"] }
+thought = "Walk left to line up with the front door."
+
+[[agent.script]]
+action = "press_buttons"
+args = { buttons = ["DOWN", "DOWN"] }
+thought = "Walk out of the front door."
+
+[limits]
+steps = 20
+wall_seconds = 300
+
+[trace]
+checkpoint_every = 10

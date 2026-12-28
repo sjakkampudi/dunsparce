@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from dunsparce.core.environment import Environment
 from dunsparce.core.protocols import ActionAdapter, Agent, Emulator, Game, ObservationAdapter
 from dunsparce.core.registry import UnknownComponent, resolve
+from dunsparce.core.states import load_state_file
 from dunsparce.core.trace import SCHEMA_VERSION
 from dunsparce.core.types import Limits, RomInfo, Scenario, StateFile
 
@@ -389,7 +390,26 @@ def assemble(raw: Mapping[str, Any], *, base_dir: Path | None = None) -> Assembl
     start_state = None
     start_description: dict[str, Any] = {"type": "power_on"}
     if isinstance(scenario.start, StateFile):
-        problems.append("scenario start states are not supported yet")
+        path = scenario.start.path
+        path = path if path.is_absolute() else base_dir / path
+        hint = f"; build it with: dunsparce state build {scenario.game}/{path.stem}"
+        if rom_info is None or emulator is None:
+            if not path.is_file():
+                problems.append(f"start state not found: {path}{hint}")
+        else:
+            loaded, state_problems = load_state_file(path, rom_info.sha1, emulator)
+            if loaded is None:
+                problems.extend(p + hint for p in state_problems)
+            else:
+                problems.extend(state_problems)
+                start_state = loaded.data
+                start_description = {
+                    "type": "state_file",
+                    "path": str(scenario.start.path),
+                    "sha256": loaded.sha256,
+                    "made_by": loaded.sidecar.get("made_by"),
+                    "description": loaded.sidecar.get("description"),
+                }
 
     if problems:
         if emulator is not None:

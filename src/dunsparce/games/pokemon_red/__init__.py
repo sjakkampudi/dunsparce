@@ -1,0 +1,1 @@
+"""Pokémon Red (USA/Europe)."""

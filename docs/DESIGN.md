@@ -782,6 +782,22 @@ Small refinements to the sketches above, each with the reason. None changes a bo
   run with Ctrl-C.
 - `window_backend` option on the PyBoy adapter (M2), for tests only: it runs the window
   code path against PyBoy's null window.
+- `Game.state_recipes()` (M3): a game provides its scripted state routes; `core/states.py`
+  writes `states/<game>/<name>.state`, its sidecar and a `.png` of the screen, and checks the
+  sidecar at assembly. The routes read memory to know when to move on; they are build tools,
+  not agents.
+- The bedroom state is the first controllable frame *after the map has faded in* (M3). At
+  the first controllable frame the screen is still blank white, which would make a poor
+  first observation.
+- The scripted agent raises `AgentError` when its script runs out (M3), so a script that is
+  too short ends with `agent_error` rather than repeating its last action.
+- **Open (M3): warps are observed mid-transition.** On a door warp Pokémon Red writes
+  `wCurMap` about 25 frames before it rewrites `wXCoord`/`wYCoord`, and the screen settles
+  about 75 frames after the warp starts. A step that ends inside that window sees the new map
+  id with the old map's coordinates, and a faded screen. `exit_house` therefore succeeds on
+  a frame that still shows the house fading out. Position-based milestones (M7) could
+  misfire in the same window. No RAM flag for "warp in progress" was found by a quick
+  search; see the plan's status notes for the options.
 - Ruff excludes Markdown (M0): current ruff formats Python inside Markdown code blocks and
   would rewrite these sketches.
 
