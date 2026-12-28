@@ -1,0 +1,25 @@
+# The walking skeleton: a random agent against the fake emulator and the counter game.
+# Needs no ROM, no network and no key.
+scenario = "counter/press_a"
+seed = 0
+
+[emulator]
+type = "fake"
+
+[observation]
+parts = ["screen"]
+screen = { scale = 3 }
+
+[actions]
+type = "controller"
+max_sequence = 10
+
+[agent]
+type = "random"
+
+[limits]
+steps = 100
+wall_seconds = 60
+
+[trace]
+checkpoint_every = 10

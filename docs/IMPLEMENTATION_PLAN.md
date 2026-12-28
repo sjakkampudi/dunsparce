@@ -2,6 +2,32 @@
 
 Source of truth for interfaces: `docs/DESIGN.md` (section numbers below refer to it).
 
+## Status (updated 28 Dec 2026)
+
+| Milestone | State | Verified |
+| --- | --- | --- |
+| M0 Scaffold | Done, committed | Gate green. Human-check commands pre-checked by the agent; awaiting the person's check. |
+| M1 Walking skeleton | Done, committed | Gate green (50 tests). Human-check commands pre-checked by the agent (one frame viewed, traces compared by script); awaiting the person's check. |
+| M2–M6 | Not started | — |
+
+Notes and open issues found so far:
+
+- Design §2 says a prototype `.venv` exists; none was present. `uv sync` created a fresh one
+  (Python 3.12.13, PyBoy 2.9.1, pydantic-ai-slim 2.85.0).
+- Pytest exits 5 when it collects nothing, so the M0 gate needs at least one test; M0 ships
+  two CLI smoke tests.
+- Ruff now formats Python inside Markdown and its defaults include `BLE`/`S` rules. Markdown
+  is excluded from ruff; the three deliberate broad `except` clauses are marked `noqa` with
+  a reason.
+- Interface refinements are listed in design §15. None crosses a boundary.
+- Run ids have one-second resolution plus a random suffix, so `ls runs/` is not strictly
+  chronological within a second. `dunsparce runs` (M4) should sort by `started_at`.
+- A display is available in this WSL2 environment (`DISPLAY=:0`, WSLg), so the M3/M4 window
+  checks may be executable by the agent rather than only by a person.
+- Commits authorized by the operator on 28 Dec 2026: one per milestone once its gate passes.
+- "Pre-checked by the agent" means the agent ran the human-check commands and read the
+  output. It does not replace the person's check.
+
 ## Ground rules for the executing agent
 
 - Work on `playground/srikanths-mvp`. Clean slate: `origin/test-bootstrap` may be read for PyBoy and ROM facts, never copied from.

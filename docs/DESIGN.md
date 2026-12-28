@@ -222,6 +222,7 @@ class Game(Protocol):
     def state(self, emu: MemoryReader) -> dict   # privileged, game-specific keys
     def scenarios(self) -> Mapping[str, Scenario]
     resources_path: Path | None
+    rom_required: bool                           # False only for fakes that need no ROM file
 ```
 
 `Game.state` returns a plain dict with game-specific keys (`map_id`, `x`, `y`, `badges`,
@@ -244,7 +245,7 @@ class ActionAdapter(Protocol):
     def execute(self, action: Action, emu: Emulator) -> int   # frames advanced
 
 class Environment:                               # concrete, in core
-    def reset(self, scenario: Scenario) -> Observation
+    def reset(self, rom: bytes, start_state: bytes | None) -> Observation
     def step(self, action: Action) -> StepResult  # observation, frames, error
     def snapshot(self) -> bytes; def restore(self, state: bytes) -> None
 ```
@@ -563,6 +564,7 @@ runs/20261228T151203Z-exit_house-llm-3f9a/
   run.json           manifest, rewritten at the end with the outcome
   events.jsonl       append-only, one object per line, flushed per step
   frames/000042.png  the screen after each step, always, whatever the agent was shown
+  observations/      what the agent was shown, image parts stored once by content hash
   start.state        copy of the start state, so the run replays without the states/ folder
   checkpoints/000050.state, 000050.agent, 000050.json
   agent/             agent-owned: raw model exchanges, notes
@@ -750,7 +752,27 @@ in the brief.
 Mapping to the acceptance criteria in `MVP_CONTEXT.md`: 1 → M0 and M6; 2 → M1 and M3;
 3 → M5 and M6; 4 → M0, M1 and M5; 5 → M1, M3 and M4; 6 → M1 and M2; 7 → M6.
 
-## 15. Decisions taken and still open
+## 15. Changes made during implementation
+
+Small refinements to the sketches above, each with the reason. None changes a boundary.
+
+- `Game.rom_required` (M1): the fake game needs no ROM file; assembly skips ROM checks for it.
+- `Environment.reset(rom, start_state)` instead of `reset(scenario)` (M1): assembly resolves
+  and verifies the start state, so the environment never reads files.
+- The milestone evaluator is concrete, in `core/evaluation.py` (M1): it is game-agnostic,
+  predicates come from the scenario.
+- Assembly passes the emulator's `buttons` to the action adapter's constructor (M1): the
+  adapter's specs name the buttons before any emulator call.
+- `observations/` in the run directory (M1): the agent's view is recorded separately from the
+  true frame, as §9.1 requires, without duplicating identical screens.
+- Agents that make no model calls (random, scripted) report a known cost of zero rather than
+  `None` (M1): their cost is genuinely known, so they do not trip `cost_unknown`.
+- Milestones are recorded independently when their predicate first holds; their order is
+  not enforced (M1). Revisit for `brock` in M7.
+- Ruff excludes Markdown (M0): current ruff formats Python inside Markdown code blocks and
+  would rewrite these sketches.
+
+## 16. Decisions taken and still open
 
 Taken with Srikanth on 28 Dec 2026: clean slate (D5); runner-owned loop (D1); Claude
 through Pydantic AI for the MVP, with provider and local-model swapping and JEV as
