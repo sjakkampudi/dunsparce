@@ -177,3 +177,35 @@ def test_window_flag_is_an_emulator_option(
     # The fake emulator has no window, so --window is a configuration error for it.
     assert main(["run", "experiments/fake_random.toml", "--window"]) == 2
     assert "emulator: unknown option 'window'" in capsys.readouterr().err
+
+
+def test_trials_share_a_group_with_consecutive_seeds(
+    workdir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = ["run", "experiments/fake_random.toml", "--trials", "3", "--set", "limits.steps=4"]
+    assert main(args) == 0
+    manifests = [json.loads((r / "run.json").read_text()) for r in run_dirs(workdir)]
+    manifests.sort(key=lambda m: m["trial"])
+    assert [m["seed"] for m in manifests] == [0, 1, 2]
+    assert [m["trial"] for m in manifests] == [0, 1, 2]
+    assert len({m["group"] for m in manifests}) == 1 and manifests[0]["group"].startswith("group-")
+    assert len({m["run_id"] for m in manifests}) == 3
+
+
+def test_trials_start_from_the_configured_seed(workdir: Path) -> None:
+    args = ["run", "experiments/fake_random.toml", "--trials", "2", "--set", "seed=5"]
+    assert main([*args, "--set", "limits.steps=2"]) == 0
+    seeds = sorted(json.loads((r / "run.json").read_text())["seed"] for r in run_dirs(workdir))
+    assert seeds == [5, 6]
+
+
+def test_single_run_has_no_group(workdir: Path) -> None:
+    assert main(["run", "experiments/fake_random.toml", "--set", "limits.steps=1"]) == 0
+    (run,) = run_dirs(workdir)
+    data = json.loads((run / "run.json").read_text())
+    assert data["group"] is None and data["trial"] is None
+
+
+def test_trials_must_be_positive(workdir: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["run", "experiments/fake_random.toml", "--trials", "0"]) == 2
+    assert "--trials must be at least 1" in capsys.readouterr().err

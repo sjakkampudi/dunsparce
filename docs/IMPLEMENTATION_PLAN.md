@@ -12,7 +12,8 @@ Source of truth for interfaces: `docs/DESIGN.md` (section numbers below refer to
 | M3 Pokémon Red end to end | Done, checked by the person, committed; human check amended for the warp fade (see notes) | Gate green (94 passed, 8 `rom` skipped). The state-file start path (`state build`, sidecar checks, assembly, runner start) is also covered offline on the fake game (`counter/from_state`); no generic test refers to Pokémon. Pre-checked by the agent: `state build` twice gives the same hash; `pytest -m rom -v` 8 passed; scripted run ends `success`; `--window` opened a real SDL window (10 s real time; the agent cannot see it) with the same final state hash as headless; random 30 steps ends `step_limit`; missing ROM exits 2 naming it (checked with `--set rom.path`, not by moving the ROM). Without the ROM, the gate passes and `-m rom` reports 8 skipped. Each memory address changed by ±1 makes the `rom` tests fail. `dunsparce play` skipped (optional). |
 | M4 Watch and compare | Done, checked by the person, committed | Gate green. Pre-checked by the agent on fakes and on the ROM: `runs` lists every run; `view` rendered in headless Chrome (start frame, step 10 and the final step show frame, thought, action, usage, the agent's view and milestones); `replay` prints `verified 6 steps` for the scripted Red run; `replay --window` opened a real window (10 s; the agent cannot see it) and echoed each decision; `--video` wrote a captioned GIF (frames inspected); an edited action is caught at its step with exit 3; `runs --diff` on `--label a` vs `--label b --set actions.max_sequence=5` prints exactly those two keys. |
 | M5 LLM agent, offline | Done, checked by the person, committed; one human-check line amended (screenshots dropped in blocks, see notes) | Gate green (158 passed, 11 `rom` skipped; `-m rom` 11 passed). `grep -rl pydantic_ai src/dunsparce --include=*.py` prints only `agents/llm.py` and `agents/llm_stub.py`. Pre-checked by the agent: the stub Red run with `--window` ends `success` (real window, the agent cannot see it); `view` rendered in headless Chrome shows thoughts, the resource read and the rejected action on their steps, with running tokens and cost; `run.json` records model `stub`, resource ids and hashes, `screen` as `human`, the controller actions and memory `notes`; `exchanges.jsonl` has one entry per request with the goal and controls in the system prompt; `spend_usd=0.001` stops with `spend_limit`; `price=none` with a spend limit is refused at assembly (exit 2); without `ANTHROPIC_API_KEY`, `check` passes and `run` exits 2 naming the key, with no run directory. |
-| M6 | Not started | — |
+| M6 Live smoke test and README | Done, checked by the person, committed; README cost table left blank (see notes) | Gate green (164 passed, 12 skipped). Agent checks: `pytest -m live` skipped without `DUNSPARCE_LIVE=1`; `--trials 3` gave seeds 0, 1, 2 and one group id; every README command needing no key run from a fresh clone. Person's live checks: the live test, a 30-step Haiku 5.5 run (`success` in 11 steps, 12 requests, $0.0043, reported model `claude-haiku-5-5`), `view` and `replay`. |
+| M7 | Not started (after the MVP) | — |
 
 Notes and open issues found so far:
 
@@ -51,8 +52,14 @@ Notes and open issues found so far:
 - M5: screenshots in the LLM context are dropped in blocks instead of one per turn, so
   prompt caching survives (design §15). This changes the M5 human-check line about
   `image_turns`; amended above.
-- M5 open risk for M6: Haiku 5.5's thinking blocks and this agent's edited history
-  (design §15). Only a live run can tell.
+- M5 risk, observed in M6: at each screenshot batch cut Haiku 5.5 drops the replayed
+  thinking blocks and Pydantic AI warns (`AnthropicStaleThinkingBlockWarning`); requests
+  still succeed (design §15). The first live 30-step run ended `success` in 11 steps for
+  $0.0043.
+- M6: the README's measured-cost table is still a placeholder. The operator chose not to
+  fill it in yet. The first live run measured about 4,535 input tokens (cached included),
+  451 output tokens and $0.00039 per decision; design §3 item 2's image-token estimate is
+  still unconfirmed.
 - Commits: one per milestone, made only after the operator has run its human check (decided 28 Dec 2026). M0 and M1 were committed before that rule.
 - "Pre-checked by the agent" means the agent ran the human-check commands and read the
   output. It does not replace the person's check.

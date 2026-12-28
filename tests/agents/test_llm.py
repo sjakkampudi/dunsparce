@@ -408,3 +408,38 @@ def test_only_the_llm_modules_import_pydantic_ai() -> None:
             if any(n == "pydantic_ai" or n.startswith("pydantic_ai.") for n in names):
                 importers.add(str(path.relative_to(SRC)))
     assert importers == {"agents/llm.py", "agents/llm_stub.py"}
+
+
+class StaleThinkingBlockWarning(Warning):
+    """Stands in for the provider's warning class, matched by name."""
+
+
+def test_dropped_thinking_blocks_are_recorded_in_the_decision(tmp_path: Path) -> None:
+    import warnings
+
+    def warn_then_act() -> m.ModelResponse:
+        warnings.warn(StaleThinkingBlockWarning("rejected a replayed thinking block"), stacklevel=1)
+        return respond(PRESS_A)
+
+    script = Scripted(warn_then_act)
+    agent = make_agent(tmp_path, script)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # it must not reach stderr: recorded, not re-raised
+        decision = agent.act(obs(0))
+    assert decision.info["thinking_dropped"] == 1
+    assert decision.info["warnings"] == ["rejected a replayed thinking block"]
+    # Each decision counts its own requests only.
+    assert agent.act(obs(1)).info["thinking_dropped"] == 1
+
+
+def test_other_warnings_pass_through(tmp_path: Path) -> None:
+    import warnings
+
+    def warn_then_act() -> m.ModelResponse:
+        warnings.warn("something else", UserWarning, stacklevel=1)
+        return respond(PRESS_A)
+
+    agent = make_agent(tmp_path, Scripted(warn_then_act))
+    with pytest.warns(UserWarning, match="something else"):
+        decision = agent.act(obs(0))
+    assert "thinking_dropped" not in decision.info

@@ -823,11 +823,22 @@ Small refinements to the sketches above, each with the reason. None changes a bo
   the provider reported is recorded next to the one requested.
 - `agent/exchanges.jsonl` replaces inline image bytes with a short description and a hash
   (M5), so an entry can be read; the images themselves are in `observations/`.
-- **Open (M5, for M6): thinking blocks and edited history.** Claude Haiku 5.5 thinks by
-  default, and this agent edits its history (block-wise trimming, screenshot stubs). Newer
-  Opus and Sonnet models reject edited history that contains thinking blocks with a 400;
-  the reference consulted does not list Haiku 5.5 among them. Unverified offline. If the
-  first live run fails this way, the fix belongs in `agents/llm.py` alone.
+- **Observed (M6): thinking blocks and edited history.** Claude Haiku 5.5 thinks by
+  default and binds each thinking block to the conversation prefix that produced it. On the
+  first live run (11 steps, `success`), each request's history matched the previous one
+  byte for byte except at the two screenshot batch cuts (steps 7 and 11). There Haiku 5.5
+  dropped the replayed thinking blocks after the edit and Pydantic AI printed
+  `AnthropicStaleThinkingBlockWarning`. The requests still succeeded: the model keeps its
+  stated thoughts and actions and loses only its earlier hidden reasoning, once per cut.
+  Prompt caching held between cuts (cache reads grew from 1,707 to 5,421 tokens) and fell
+  back to the system prompt and tools at each cut. Accepted. The agent now records the
+  warning in that step's `info` (`thinking_dropped`, `warnings`) instead of printing it, so it
+  shows in `events.jsonl` and `view`.
+- `run --trials N` records `group` and `trial` in each `run.json` (M6); `runs --diff`
+  ignores both, since they are bookkeeping rather than configuration.
+- Credentials (M6): Pydantic AI's Anthropic provider reads only `ANTHROPIC_API_KEY`, so the
+  README documents a key in a gitignored `.env` (`uv run --env-file .env ...`). An
+  `ant auth login` sign-in alone is not picked up by this path.
 - Ruff excludes Markdown (M0): current ruff formats Python inside Markdown code blocks and
   would rewrite these sketches.
 

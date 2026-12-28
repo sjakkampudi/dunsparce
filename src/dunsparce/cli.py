@@ -10,6 +10,7 @@ import argparse
 import copy
 import json
 import os
+import secrets
 import sys
 import webbrowser
 from pathlib import Path
@@ -71,6 +72,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="re-run the exact resolved configuration of an earlier run",
     )
     run.add_argument(
+        "--trials",
+        type=int,
+        default=1,
+        metavar="N",
+        help="run N times with seeds seed..seed+N-1, as separate runs sharing a group id",
+    )
+    run.add_argument(
         "--window",
         action="store_true",
         help="show the game while the agent plays (same as --set emulator.window=true)",
@@ -121,7 +129,12 @@ def load_assembly(path: Path, overrides: list[str]) -> Assembly:
 
 
 def run_assembly(
-    assembly: Assembly, *, console: bool | None = None, label: str | None = None
+    assembly: Assembly,
+    *,
+    console: bool | None = None,
+    label: str | None = None,
+    group: str | None = None,
+    trial: int | None = None,
 ) -> RunResult:
     config = assembly.config
     preflight = getattr(assembly.agent, "preflight", None)
@@ -145,7 +158,7 @@ def run_assembly(
         seed=config.seed,
         run_dir=run_dir,
         sinks=sinks,
-        manifest=assembly.manifest(run_id, label=label),
+        manifest=assembly.manifest(run_id, label=label, group=group, trial=trial),
         checkpoint_every=config.trace.checkpoint_every,
         resources=assembly.resources,
     )
@@ -154,20 +167,32 @@ def run_assembly(
 
 def cmd_run(args: argparse.Namespace) -> int:
     overrides = list(args.overrides) + (["emulator.window=true"] if args.window else [])
-    label = args.label
-    if args.from_run is not None:
-        if args.experiment is not None:
-            raise ConfigError(["give an experiment file or --from, not both"])
-        assembly, previous = assembly_from_run(args.from_run, overrides)
-        label = label or previous.manifest.get("label")
-    elif args.experiment is None:
+    if args.trials < 1:
+        raise ConfigError(["--trials must be at least 1"])
+    if args.from_run is not None and args.experiment is not None:
+        raise ConfigError(["give an experiment file or --from, not both"])
+    if args.from_run is None and args.experiment is None:
         raise ConfigError(["give an experiment file, or --from <run>"])
-    else:
-        assembly = load_assembly(args.experiment, overrides)
-    try:
-        run_assembly(assembly, label=label)
-    finally:
-        assembly.close()
+
+    def build(extra: list[str]) -> tuple[Assembly, str | None]:
+        if args.from_run is not None:
+            assembly, previous = assembly_from_run(args.from_run, overrides + extra)
+            return assembly, args.label or previous.manifest.get("label")
+        return load_assembly(args.experiment, overrides + extra), args.label
+
+    group = f"group-{secrets.token_hex(4)}" if args.trials > 1 else None
+    base_seed: int | None = None
+    for trial in range(args.trials):
+        extra = [] if base_seed is None else [f"seed={base_seed + trial}"]
+        assembly, label = build(extra)
+        if base_seed is None:
+            base_seed = assembly.config.seed
+        try:
+            if group is not None:
+                print(f"trial {trial + 1}/{args.trials} (seed {assembly.config.seed}, {group})")
+            run_assembly(assembly, label=label, group=group, trial=trial if group else None)
+        finally:
+            assembly.close()
     return EXIT_OK
 
 

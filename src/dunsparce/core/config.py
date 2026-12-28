@@ -219,7 +219,13 @@ class Assembly:
     def environment(self) -> Environment:
         return Environment(self.emulator, self.game, self.observers, self.actions)
 
-    def manifest(self, run_id: str, label: str | None = None) -> dict[str, Any]:
+    def manifest(
+        self,
+        run_id: str,
+        label: str | None = None,
+        group: str | None = None,
+        trial: int | None = None,
+    ) -> dict[str, Any]:
         specs = self.actions.specs()
         parts = {}
         for observer in self.observers:
@@ -229,6 +235,8 @@ class Assembly:
             "schema_version": SCHEMA_VERSION,
             "run_id": run_id,
             "label": label,
+            "group": group,
+            "trial": trial,
             "scenario": self.scenario.id,
             "game": self.game.id,
             "seed": self.config.seed,

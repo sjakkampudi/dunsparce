@@ -95,7 +95,7 @@ def diff_runs(a: RunRecord, b: RunRecord) -> list[tuple[str, Any, Any]]:
 
     def comparable(record: RunRecord) -> dict[str, Any]:
         m = record.manifest
-        flat = {"label": m.get("label")}
+        flat = {"label": m.get("label")}  # group and trial are bookkeeping, not configuration
         flat.update(flatten(m.get("config", {}), "config"))
         flat.update(flatten(m.get("assistance", {}), "assistance"))
         return flat

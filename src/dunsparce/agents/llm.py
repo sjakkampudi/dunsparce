@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+import warnings
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -117,6 +118,7 @@ class LLMAgent:
         self.turns: list[Turn] = []
         self.step = 0
         self.exchanges_path: Path | None = None
+        self._decision_notes: dict[str, Any] = {}
 
     # -- lifecycle ------------------------------------------------------------------------------
 
@@ -220,6 +222,7 @@ class LLMAgent:
 
         usage = _UsageSum()
         info: dict[str, Any] = {"internal_calls": [], "resources_read": [], "notes_updated": False}
+        self._decision_notes = info  # _request adds provider warnings here
         internal_left = self.max_internal_calls
         reasked = False
         thoughts: list[str] = []
@@ -431,12 +434,15 @@ class LLMAgent:
         for attempt in range(self.api_retries + 1):
             started = time.monotonic()
             try:
-                response = model_request_sync(
-                    self._model,
-                    messages,
-                    model_settings=self._settings(),  # type: ignore[arg-type]
-                    model_request_parameters=parameters,
-                )
+                with warnings.catch_warnings(record=True) as caught:
+                    warnings.simplefilter("always")
+                    response = model_request_sync(
+                        self._model,
+                        messages,
+                        model_settings=self._settings(),  # type: ignore[arg-type]
+                        model_request_parameters=parameters,
+                    )
+                self._sort_warnings(caught)
             except TRANSIENT as exc:
                 self._log_exchange(messages, None, error=f"{type(exc).__name__}: {exc}")
                 if attempt == self.api_retries:
@@ -454,6 +460,22 @@ class LLMAgent:
             self._log_exchange(messages, response)
             return response
         raise AssertionError("unreachable")
+
+    def _sort_warnings(self, caught: list[warnings.WarningMessage]) -> None:
+        """Record dropped thinking blocks in the trace instead of on stderr; pass any other
+        warning on unchanged.
+
+        A provider that binds thinking blocks to the prefix that produced them drops the
+        ones replayed after a history cut (design §15); the request still succeeds.
+        """
+        for w in caught:
+            if "StaleThinkingBlock" in type(w.message).__name__:
+                self._decision_notes["thinking_dropped"] = (
+                    self._decision_notes.get("thinking_dropped", 0) + 1
+                )
+                self._decision_notes.setdefault("warnings", []).append(str(w.message))
+            else:
+                warnings.warn_explicit(w.message, w.category, w.filename, w.lineno)
 
     def _log_exchange(
         self, messages: Sequence[m.ModelMessage], response: m.ModelResponse | None, error: str = ""
