@@ -27,7 +27,7 @@ from dunsparce.starter import OAKS_LAB, position
 from dunsparce.tools import emulator_tools
 from dunsparce.tools import view as tool_view
 
-DEFAULT_MODEL = "anthropic:claude-sonnet-5-6"
+DEFAULT_MODEL = "anthropic:claude-haiku-5-5"  # cheap, for integration and testing
 
 View = Literal["text", "screen"]
 

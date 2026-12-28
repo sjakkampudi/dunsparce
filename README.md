@@ -48,6 +48,15 @@ export ANTHROPIC_API_KEY=...   # or put it in .env and use: uv run --env-file .e
 uv run agent
 ```
 
+Or use your own Claude subscription, with no key. Sign in once with `claude auth login`, then:
+
+```sh
+uv run --with "pydantic-ai-slim[claude-agent]" agent --model claude-agent:claude-haiku-5-5
+```
+
+This counts toward your plan's limits. `--max-cost` has no effect there, because calls have
+no price; `--max-steps` still works.
+
 The model starts in the bedroom and has to reach Oak's lab. It sees a small
 text map of the squares around it, plus any text on screen, built from the game's memory:
 
@@ -71,7 +80,7 @@ calls, so the last one can go slightly over, and it cannot work for a model Pyda
 has no price for.
 
 Each run saves the conversation and a GIF to `artifacts/agent/`. The default model is
-`anthropic:claude-sonnet-5-6`; use `--model provider:name` for another. Providers other
+`anthropic:claude-haiku-5-5`, which is cheap enough for testing; use `--model provider:name` for another. Providers other
 than Anthropic need their extra, for example `uv add "pydantic-ai-slim[openai]"`.
 
 ## Play
