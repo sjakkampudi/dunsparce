@@ -7,6 +7,7 @@ existed. The pages are plain files: open them in a browser, no server needed.
 import base64
 import io
 import json
+import re
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
@@ -26,6 +27,7 @@ from pydantic_ai.messages import (
 
 FRAME_MS = 400  # how long the GIF shows each turn
 PAGE = "viewer.html"
+HEADING = re.compile(r"^(.+), x=(\d+) y=(\d+)")  # first line of a text map
 
 
 def data_url(png: bytes) -> str:
@@ -74,13 +76,45 @@ def rejected(part: object) -> bool:
     )
 
 
-def place(items: list[dict[str, str]]) -> str | None:
-    """The map named in a text view, such as "Pallet Town, x=5 y=6, facing down"."""
+def whereabouts(items: list[dict[str, str]]) -> tuple[str, int, int] | None:
+    """Map, x and y from the newest text map, such as "Pallet Town, x=5 y=6, facing up"."""
     for item in reversed(items):
-        heading = item.get("text", "").split("\n", 1)[0]
-        if ", x=" in heading:
-            return heading.split(", x=")[0]
+        if found := HEADING.match(item.get("text", "")):
+            return found[1], int(found[2]), int(found[3])
     return None
+
+
+def outcome(
+    turn: dict[str, Any], after: ModelRequest, start: tuple | None, same_screen: bool
+) -> dict[str, str]:
+    """What a turn led to, in a few words."""
+    results = shown(after)
+    if any(rejected(part) for part in after.parts):
+        return {"kind": "rejected", "text": "The action was rejected as invalid"}
+    speech = [i["text"] for i in results if i.get("text", "").startswith("Text on ")]
+    if speech:
+        words = " ".join(speech[-1].split("\n")[1:])
+        return {"kind": "text", "text": f"Text on screen: {words}"}
+    if all(action["tool"] == "screenshot" for action in turn["actions"]):
+        return {"kind": "look", "text": "Got a screenshot"}
+    end = whereabouts(results)
+    if start and end:
+        if end[0] != start[0]:
+            return {"kind": "place", "text": f"Entered {end[0]}"}
+        if any(i.get("text", "").startswith("Text on ") for i in turn["shown"]):
+            # The position from before the text is out of date.
+            return {"kind": "other", "text": "The text closed"}
+        across, down = end[1] - start[1], end[2] - start[2]
+        moves = [
+            f"{abs(squares)} {names[squares > 0]}"
+            for squares, names in ((across, ("left", "right")), (down, ("up", "down")))
+            if squares
+        ]
+        if moves:
+            return {"kind": "move", "text": "Moved " + ", ".join(moves)}
+    if same_screen:
+        return {"kind": "nothing", "text": "Nothing changed"}
+    return {"kind": "other", "text": "Stayed in place" if start and end else ""}
 
 
 def price(response: ModelResponse) -> float | None:
@@ -99,41 +133,43 @@ def load(folder: Path) -> dict[str, Any]:
     details = json.loads(saved.read_text()) if saved.exists() else {}
     maps = details.get("maps", [])
 
-    turns, jumps, here = [], [], maps[0] if maps else None
+    pictures = screens(folder / "replay.gif")
+
+    turns: list[dict[str, Any]] = []
+    here = None
     for index, message in enumerate(messages):
         if not isinstance(message, ModelResponse):
             continue
         before = messages[index - 1] if index else None
         after = messages[index + 1] if index + 1 < len(messages) else None
-        number = len(turns) + 1
-        usage = message.usage
-        turns.append(
-            {
-                "thought": "\n".join(
-                    p.content for p in message.parts if isinstance(p, TextPart)
-                ),
-                "actions": [
-                    {"tool": p.tool_name, "args": p.args_as_dict()}
-                    for p in message.parts
-                    if isinstance(p, ToolCallPart)
-                ],
-                "shown": shown(before) if isinstance(before, ModelRequest) else [],
-                "tokens_in": usage.input_tokens,
-                "tokens_out": usage.output_tokens,
-                "cost": price(message),
-            }
-        )
-        if not isinstance(after, ModelRequest):
-            continue
-        if here is None:
-            here = place(turns[0]["shown"])
-        now = maps[number] if number < len(maps) else place(shown(after))
-        if now and now != here:
-            jumps.append({"turn": number, "label": now, "kind": "place"})
-            here = now
-        if any(rejected(part) for part in after.parts):
-            jumps.append({"turn": number, "label": "rejected", "kind": "rejected"})
+        number = len(turns)
+        items = shown(before) if isinstance(before, ModelRequest) else []
+        here = whereabouts(items) or here
+        turn = {
+            "thought": "\n".join(
+                p.content for p in message.parts if isinstance(p, TextPart)
+            ),
+            "actions": [
+                {"tool": p.tool_name, "args": p.args_as_dict()}
+                for p in message.parts
+                if isinstance(p, ToolCallPart)
+            ],
+            "shown": items,
+            "place": maps[number] if number < len(maps) else here and here[0],
+            "tokens_in": message.usage.input_tokens,
+            "tokens_out": message.usage.output_tokens,
+            "cost": price(message),
+        }
+        if isinstance(after, ModelRequest):
+            same = pictures[number : number + 1] == pictures[number + 1 : number + 2]
+            turn["outcome"] = outcome(turn, after, here, same)
+        else:
+            turn["outcome"] = {"kind": "end", "text": "Stopped playing"}
+        turns.append(turn)
 
+    last = messages[-1] if messages else None
+    end = whereabouts(shown(last)) if isinstance(last, ModelRequest) else None
+    final = maps[-1] if maps else (end or here or [None])[0]
     first = next((m for m in messages if isinstance(m, ModelResponse)), None)
     texts = [i["text"] for i in turns[0]["shown"] if "text" in i] if turns else []
     actions = [action for turn in turns for action in turn["actions"]]
@@ -144,7 +180,7 @@ def load(folder: Path) -> dict[str, Any]:
         "model": f"{first.provider_name}:{first.model_name}" if first else "unknown",
         "view": details.get("view") or ("text" if len(texts) > 1 else "screen"),
         # Runs from before run.json: the last map the model was shown settles it.
-        "reached": details.get("reached", here == "Oak's lab"),
+        "reached": details.get("reached", final == "Oak's lab"),
         "reason": details.get("reason", ""),
         "presses": sum(
             len(a["args"].get("buttons", []))
@@ -156,8 +192,8 @@ def load(folder: Path) -> dict[str, Any]:
         "tokens_out": sum(turn["tokens_out"] for turn in turns),
         "cost": None if None in costs else sum(costs),
         "turns": turns,
-        "jumps": jumps,
-        "screens": screens(folder / "replay.gif"),
+        "final_place": final,
+        "screens": pictures,
     }
 
 
@@ -172,7 +208,7 @@ def write_page(folder: Path) -> dict[str, Any]:
     """Write a run's page and return the run without its bulky parts."""
     run = load(folder)
     (folder / PAGE).write_text(render("run.html", run), encoding="utf-8")
-    summary = {k: v for k, v in run.items() if k not in ("turns", "jumps", "screens")}
+    summary = {k: v for k, v in run.items() if k not in ("turns", "screens")}
     return summary | {"turns": len(run["turns"]), "page": f"{folder.name}/{PAGE}"}
 
 

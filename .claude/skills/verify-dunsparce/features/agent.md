@@ -23,7 +23,7 @@ Preconditions: the ROM is installed. A live run needs the developer's key and co
 
 ## Gotchas
 
-- After changing `viewer.py` or `web/`, open a run in a browser: step, play, drag the slider and use a jump. Tests cover the data, not the page.
+- After changing `viewer.py` or `web/`, open a run in a browser: step, play, drag the slider and click a row in the storyline. Tests cover the data, not the page.
 - Never print, save or ask for the API key.
 - The first real runs (Haiku 5.5, 2026-12-28) reached the lab in 26 and 20 calls, but views taken while a door was loading mixed two maps and swallowed presses. Tools now wait. When a model seems confused, read `messages.json` for a wrong view before blaming the model.
 - A scripted player reaching the lab says nothing about whether a model can.
