@@ -11,6 +11,7 @@ import importlib
 REGISTRY: dict[str, dict[str, str]] = {
     "emulator": {
         "fake": "dunsparce.testing.fake:FakeEmulator",
+        "pyboy": "dunsparce.emulators.pyboy:PyBoyEmulator",
     },
     "game": {
         "counter": "dunsparce.testing.fake:CounterGame",

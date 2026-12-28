@@ -8,7 +8,8 @@ Source of truth for interfaces: `docs/DESIGN.md` (section numbers below refer to
 | --- | --- | --- |
 | M0 Scaffold | Done, committed | Gate green. Human-check commands pre-checked by the agent; awaiting the person's check. |
 | M1 Walking skeleton | Done, committed | Gate green (50 tests). Human-check commands pre-checked by the agent (one frame viewed, traces compared by script); awaiting the person's check. |
-| M2–M6 | Not started | — |
+| M2 Real emulator | Done, checked by the person, committed | Gate green (74 tests). `pytest -k contract -v` pre-checked by the agent: 16 passed, 8 contract tests × 2 emulators. `roms/` unchanged across the full test run. Planting a rendering regression makes the window-hash tests fail. |
+| M3–M6 | Not started | — |
 
 Notes and open issues found so far:
 
@@ -24,7 +25,11 @@ Notes and open issues found so far:
   chronological within a second. `dunsparce runs` (M4) should sort by `started_at`.
 - A display is available in this WSL2 environment (`DISPLAY=:0`, WSLg), so the M3/M4 window
   checks may be executable by the agent rather than only by a person.
-- Commits authorized by the operator on 28 Dec 2026: one per milestone once its gate passes.
+- M2: PyBoy hashes depend on whether the last frame of a tick was rendered, and refuse
+  save/load while a button is held; see design §15. The CI runner has not been tried with
+  PyBoy yet: `pysdl2-dll` ships the SDL binaries and the tests use the null window, so it
+  should need no display, but that is unverified until the first push.
+- Commits: one per milestone, made only after the operator has run its human check (decided 28 Dec 2026). M0 and M1 were committed before that rule.
 - "Pre-checked by the agent" means the agent ran the human-check commands and read the
   output. It does not replace the person's check.
 

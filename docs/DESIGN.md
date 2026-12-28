@@ -769,6 +769,19 @@ Small refinements to the sketches above, each with the reason. None changes a bo
   `None` (M1): their cost is genuinely known, so they do not trip `cost_unknown`.
 - Milestones are recorded independently when their predicate first holds; their order is
   not enforced (M1). Revisit for `brock` in M7.
+- States are saved and loaded only with no button held (M2). A held button is part of a
+  PyBoy state and queued inputs survive a load, so the PyBoy adapter refuses both while a
+  button is held. The controller always ends an action with nothing held, so this never
+  bites in a run.
+- The PyBoy adapter renders the last frame of every `run` (M2). PyBoy's save state includes
+  the screen buffer, so a run that skipped rendering would hash differently from one that
+  rendered; rendering the final frame makes headless and windowed runs hash identically,
+  which a test checks.
+- The PyBoy adapter opens its window with `no_input=True` (M2): a key pressed in the window
+  must not reach the game. A side effect is that closing the window does nothing; stop a
+  run with Ctrl-C.
+- `window_backend` option on the PyBoy adapter (M2), for tests only: it runs the window
+  code path against PyBoy's null window.
 - Ruff excludes Markdown (M0): current ruff formats Python inside Markdown code blocks and
   would rewrite these sketches.
 
