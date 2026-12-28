@@ -24,7 +24,11 @@ Notes and open issues found so far:
   a reason.
 - Interface refinements are listed in design §15. None crosses a boundary.
 - Run ids have one-second resolution plus a random suffix, so `ls runs/` is not strictly
-  chronological within a second. `dunsparce runs` (M4) should sort by `started_at`.
+  chronological within a second. `dunsparce runs` sorts by `started_at`, which also had
+  one-second resolution until a fix after M4 (now milliseconds): before it, two runs started
+  in the same second could be listed in the wrong order, and `test_runs_lists_each_run`
+  failed intermittently. It passed in the working copy at commit time and failed in the
+  clean-worktree check that followed.
 - A display is available in this WSL2 environment (`DISPLAY=:0`, WSLg), so the M3/M4 window
   checks may be executable by the agent rather than only by a person.
 - M2: PyBoy hashes depend on whether the last frame of a tick was rendered, and refuse
