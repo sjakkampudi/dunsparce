@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dunsparce run</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px 20px 40px; background: #121212; color: #eee;
+    font: 16px/1.5 system-ui, sans-serif; }
+  a { color: inherit; }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 13px; font-weight: 400; letter-spacing: .03em; text-transform: uppercase;
+    color: #9a9a9a; margin: 20px 0 2px; }
+  p { margin: 0; }
+  .muted { color: #9a9a9a; }
+  main { display: grid; grid-template-columns: minmax(0, 720px) minmax(0, 1fr); gap: 32px;
+    margin-top: 16px; }
+  @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
+  img { image-rendering: pixelated; display: block; border: 1px solid #333; }
+  #screen { width: min(100%, calc((100vh - 250px) * 160 / 144)); min-width: 160px; aspect-ratio: 160 / 144; }
+  #shown img { width: 240px; max-width: 100%; }
+  #controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 14px; }
+  #slider { flex: 1; min-width: 120px; accent-color: #8ab8ff; }
+  button, select { font: inherit; color: #eee; background: #4a4a4a; border: 1px solid #666;
+    border-radius: 3px; padding: 7px 14px; cursor: pointer; }
+  button:hover, select:hover { background: #5a5a5a; }
+  #count { white-space: nowrap; }
+  #jumps { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+  #jumps button { background: none; border: 0; padding: 0; text-decoration: underline; }
+  #thought { font-size: 18px; white-space: pre-wrap; }
+  pre { font: 14px/1.4 ui-monospace, Menlo, Consolas, monospace; margin: 0;
+    white-space: pre-wrap; overflow-wrap: anywhere; }
+  #shown pre { background: #1c1c1c; padding: 10px 12px; margin: 4px 0 10px; width: fit-content;
+    max-width: 100%; }
+</style>
+</head>
+<body>
+<p><a href="../index.html">All runs</a></p>
+<h1 id="title"></h1>
+<p class="muted" id="summary"></p>
+<main>
+  <section>
+    <img id="screen" alt="">
+    <div id="controls">
+      <button id="back" aria-label="Previous turn">&#9664;&#xFE0E;</button>
+      <button id="play">Play</button>
+      <button id="next" aria-label="Next turn">&#9654;&#xFE0E;</button>
+      <select id="speed" aria-label="Speed">
+        <option value="1">1 turn/s</option>
+        <option value="2" selected>2 turns/s</option>
+        <option value="5">5 turns/s</option>
+      </select>
+      <input id="slider" type="range" min="0" value="0" aria-label="Turn">
+      <span id="count"></span>
+    </div>
+    <p class="muted" id="caption"></p>
+    <h2>Jump to</h2>
+    <div id="jumps"></div>
+  </section>
+  <section>
+    <div id="turn">
+      <h2>What it said</h2><p id="thought"></p>
+      <h2>Action</h2><pre id="action"></pre>
+      <h2>Usage</h2><p id="usage"></p>
+      <h2>What it was shown before this turn</h2><div id="shown"></div>
+    </div>
+  </section>
+</main>
+<script>
+const run = /*DATA*/null;
+const $ = (id) => document.getElementById(id);
+const last = run.turns.length;
+let current = 0, timer = null;
+
+const number = (n) => n.toLocaleString("en");
+const money = (cost) => cost === null ? "not priced" : "$" + cost.toFixed(5);
+const usage = (tokensIn, tokensOut, cost) =>
+  `${number(tokensIn)} in / ${number(tokensOut)} out tokens, ${money(cost)}`;
+
+function call({ tool, args }) {
+  const list = Object.entries(args).map(([k, v]) => `${k}=${JSON.stringify(v)}`);
+  return `${tool}(${list.join(", ")})`;
+}
+
+function add(parent, tag, properties) {
+  const element = Object.assign(document.createElement(tag), properties);
+  parent.append(element);
+  return element;
+}
+
+function show(turn) {
+  current = Math.max(0, Math.min(last, turn));
+  $("screen").src = run.screens[Math.min(current, run.screens.length - 1)];
+  $("screen").alt = current ? `The game after turn ${current}` : "The game at the start";
+  $("caption").textContent = current ? `The game after turn ${current}` : "The game at the start";
+  $("slider").value = current;
+  $("count").textContent = `turn ${current} / ${last}`;
+  history.replaceState(null, "", "#" + current);
+  $("turn").hidden = current === 0;
+  if (current === 0) return;
+
+  const data = run.turns[current - 1];
+  $("thought").textContent = data.thought || "(nothing)";
+  $("action").textContent = data.actions.map(call).join("\n") || "(none: it stopped playing)";
+  const sofar = run.turns.slice(0, current);
+  const sum = (key) => sofar.reduce((total, t) => total + (t[key] ?? 0), 0);
+  const cost = sofar.some((t) => t.cost === null) ? null : sum("cost");
+  $("usage").replaceChildren();
+  add($("usage"), "div", { textContent: "this turn: " + usage(data.tokens_in, data.tokens_out, data.cost) });
+  add($("usage"), "div", { textContent: "so far: " + usage(sum("tokens_in"), sum("tokens_out"), cost) });
+  $("shown").replaceChildren();
+  for (const item of data.shown) {
+    add($("shown"), "div", { className: "muted", textContent: item.label });
+    if (item.image) add($("shown"), "img", { src: item.image, alt: "Screenshot given to the model" });
+    else add($("shown"), "pre", { textContent: item.text });
+  }
+}
+
+function stop() {
+  clearInterval(timer);
+  timer = null;
+  $("play").textContent = "Play";
+}
+
+function start() {
+  if (current === last) show(0);
+  $("play").textContent = "Pause";
+  timer = setInterval(() => {
+    show(current + 1);
+    if (current === last) stop();
+  }, 1000 / $("speed").value);
+}
+
+const go = (turn) => { stop(); show(turn); };
+$("back").onclick = () => go(current - 1);
+$("next").onclick = () => go(current + 1);
+$("play").onclick = () => timer ? stop() : start();
+$("speed").onchange = () => { if (timer) { stop(); start(); } };
+$("slider").max = last;
+$("slider").oninput = (event) => go(Number(event.target.value));
+document.addEventListener("keydown", (event) => {
+  if (event.target.matches("input, select")) return;
+  if (event.key === "ArrowLeft") go(current - 1);
+  if (event.key === "ArrowRight") go(current + 1);
+  if (event.key === " " && !event.target.matches("button, a")) { event.preventDefault(); $("play").click(); }
+});
+
+document.title = run.name;
+$("title").textContent = run.name;
+$("summary").textContent = [
+  run.model, `${run.view} view`,
+  run.reached ? "reached the lab" : `did not reach the lab${run.reason ? ": " + run.reason : ""}`,
+  `${last} turns`, `${run.presses} button presses`, `goal: ${run.goal}`,
+].join(" · ");
+for (const jump of run.jumps) {
+  const label = jump.kind === "rejected"
+    ? `✗ rejected at turn ${jump.turn}` : `★ ${jump.label} (turn ${jump.turn})`;
+  add($("jumps"), "button", { textContent: label, onclick: () => go(jump.turn) });
+}
+if (!run.jumps.length) $("jumps").textContent = "Nothing to jump to";
+show(Number(location.hash.slice(1)) || Math.min(1, last));
+</script>
+</body>
+</html>

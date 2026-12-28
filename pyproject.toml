@@ -14,6 +14,7 @@ agent = "dunsparce.cli:agent"
 bootstrap = "dunsparce.cli:bootstrap"
 evidence = "dunsparce.cli:evidence"
 hunt = "dunsparce.cli:hunt"
+runs = "dunsparce.cli:runs"
 play = "dunsparce.cli:play"
 
 [dependency-groups]

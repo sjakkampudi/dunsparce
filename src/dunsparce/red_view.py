@@ -70,10 +70,13 @@ def map_grid(pyboy: PyBoy) -> list[list[str]]:
     return grid
 
 
+def map_name(map_id: int) -> str:
+    return MAP_NAMES.get(map_id, f"map {map_id}")
+
+
 def describe_map(pyboy: PyBoy) -> str:
     map_id, x, y = red_memory.position(pyboy)
-    name = MAP_NAMES.get(map_id, f"map {map_id}")
     rows = ["".join(row) for row in map_grid(pyboy)]
     facing = red_memory.facing(pyboy)
     door = ", standing on a D" if (x, y) in red_memory.warps(pyboy) else ""
-    return "\n".join([f"{name}, x={x} y={y}, facing {facing}{door}", *rows])
+    return "\n".join([f"{map_name(map_id)}, x={x} y={y}, facing {facing}{door}", *rows])

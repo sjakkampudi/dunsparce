@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dunsparce runs</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; padding: 16px 20px 40px; background: #121212; color: #eee;
+    font: 16px/1.5 system-ui, sans-serif; }
+  a { color: inherit; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  div { overflow-x: auto; }
+  table { border-collapse: collapse; white-space: nowrap; }
+  th, td { text-align: left; padding: 8px 24px 8px 0; border-bottom: 1px solid #333; }
+  th { font-weight: 400; color: #9a9a9a; font-size: 14px; }
+  .number { text-align: right; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<h1>Agent runs</h1>
+<div><table>
+  <thead><tr><th>Run</th><th>Model</th><th>View</th><th>Reached the lab</th>
+    <th class="number">Turns</th><th class="number">Presses</th>
+    <th class="number">Screenshots</th><th class="number">Tokens in</th>
+    <th class="number">Tokens out</th><th class="number">Cost</th></tr></thead>
+  <tbody id="runs"></tbody>
+</table></div>
+<script>
+const runs = /*DATA*/null;
+const number = (n) => n.toLocaleString("en");
+for (const run of runs) {
+  const row = document.getElementById("runs").insertRow();
+  const link = Object.assign(document.createElement("a"), { href: run.page, textContent: run.name });
+  row.insertCell().append(link);
+  for (const text of [run.model, run.view, run.reached ? "yes" : "no"]) {
+    row.insertCell().textContent = text;
+  }
+  const cost = run.cost === null ? "not priced" : "$" + run.cost.toFixed(4);
+  for (const text of [run.turns, run.presses, run.screenshots,
+    number(run.tokens_in), number(run.tokens_out), cost]) {
+    Object.assign(row.insertCell(), { className: "number", textContent: text });
+  }
+}
+if (!runs.length) document.body.append("No runs yet. Start one with: uv run agent");
+</script>
+</body>
+</html>

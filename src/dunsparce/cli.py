@@ -1,4 +1,4 @@
-"""Developer commands: `uv run bootstrap`, `hunt`, `agent`, `evidence` and `play`."""
+"""Developer commands: `uv run bootstrap`, `hunt`, `agent`, `runs`, `evidence` and `play`."""
 
 import argparse
 import asyncio
@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import sys
+import webbrowser
 from collections.abc import Iterator
 from datetime import datetime
 from decimal import Decimal
@@ -22,6 +23,7 @@ from dunsparce.emulator import Emulator
 from dunsparce.evidence import collect, report
 from dunsparce.hunt import attempts, replay
 from dunsparce.starter import STARTERS, Starter, new_game
+from dunsparce.viewer import write_index
 
 ROOT = Path(__file__).resolve().parents[2]
 ROM_PATH = ROOT / "roms" / "pokemon_red.gb"
@@ -174,6 +176,7 @@ def agent() -> None:
             raise SystemExit(f"Could not run {args.model}: {error}") from error
     folder = new_folder("agent")
     save_run(result, folder)
+    write_index(folder.parent)
     usage = result.usage
     cost = "not priced" if usage.cost is None else f"${usage.cost:.3f}"
     print(
@@ -181,8 +184,21 @@ def agent() -> None:
     )
     print(f"{usage.requests} model calls, {usage.tool_calls} tool calls, cost: {cost}")
     print(f"tokens: {usage.input_tokens:,} in, {usage.output_tokens:,} out")
-    print(f"Recording: {folder}")
+    print(f"Recording: {folder}. To look through it: uv run runs")
     raise SystemExit(not result.reached)
+
+
+def runs() -> None:
+    """Open a page listing every agent run, each with a turn-by-turn replay."""
+    parser = argparse.ArgumentParser(description="Look through past agent runs.")
+    parser.add_argument("--no-open", action="store_true", help="only write the pages")
+    args = parser.parse_args()
+    folder = ARTIFACTS / "agent"
+    folder.mkdir(parents=True, exist_ok=True)
+    index = write_index(folder)
+    print(index)
+    if not args.no_open:
+        webbrowser.open(index.as_uri())
 
 
 def new_folder(kind: str) -> Path:

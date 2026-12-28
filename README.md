@@ -79,7 +79,14 @@ memory says the player is in the lab, whatever the model claims, or when it hits
 calls, so the last one can go slightly over, and it cannot work for a model Pydantic AI
 has no price for.
 
-Each run saves the conversation and a GIF to `artifacts/agent/`. The default model is
+Each run saves the conversation and a GIF to `artifacts/agent/`. To look through your runs,
+old ones included, turn by turn in a browser:
+
+```sh
+uv run runs
+```
+
+The default model is
 `anthropic:claude-haiku-5-5`, which is cheap enough for testing; use `--model provider:name` for another. Providers other
 than Anthropic need their extra, for example `uv add "pydantic-ai-slim[openai]"`.
 
@@ -131,4 +138,5 @@ your ROM before merging.
 | `starter.py` | Scripted route from power-on to a starter's nickname prompt |
 | `hunt.py` | Parallel search over wait times, and replay |
 | `agent.py` | Runs a model with the tools until it reaches the lab, and records it |
-| `cli.py` | `bootstrap`, `hunt`, `agent`, `evidence` and `play` |
+| `viewer.py` | Builds the web pages for looking back at runs, from the templates in `web/` |
+| `cli.py` | `bootstrap`, `hunt`, `agent`, `runs`, `evidence` and `play` |

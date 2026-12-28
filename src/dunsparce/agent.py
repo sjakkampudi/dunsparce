@@ -1,6 +1,7 @@
 """Let a model play from the bedroom to Oak's lab, and record what it did."""
 
 import io
+import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -23,10 +24,11 @@ from pydantic_ai.usage import RunUsage
 
 from dunsparce import red_memory
 from dunsparce.emulator import Emulator
-from dunsparce.red_view import describe_screen
+from dunsparce.red_view import describe_screen, map_name
 from dunsparce.starter import OAKS_LAB, position
 from dunsparce.tools import emulator_tools
 from dunsparce.tools import view as tool_view
+from dunsparce.viewer import FRAME_MS
 
 DEFAULT_MODEL = "anthropic:claude-haiku-5-5"  # cheap, for integration and testing
 
@@ -58,6 +60,8 @@ class Result:
     usage: RunUsage
     messages: list[ModelMessage] = field(repr=False)
     screens: list[bytes] = field(repr=False)
+    maps: list[str] = field(repr=False)
+    view: View
 
 
 def in_lab(emulator: Emulator) -> bool:
@@ -88,6 +92,7 @@ async def play_to_lab(
     limits = UsageLimits(request_limit=max_steps, cost_limit=max_cost)
     messages: list[ModelMessage] = []
     screens: list[bytes] = []
+    maps: list[str] = []
     reason = "the model stopped playing"
     prompt = [GOAL, tool_view(emulator)]
     async with agent.iter(prompt, deps=emulator, usage_limits=limits) as run:
@@ -96,6 +101,7 @@ async def play_to_lab(
                 if Agent.is_model_request_node(node):
                     messages.append(node.request)
                     screens.append(emulator.screenshot())
+                    maps.append(map_name(position(emulator).map_id))
                     if in_lab(emulator):
                         reason = "reached the lab"
                         break
@@ -108,7 +114,9 @@ async def play_to_lab(
             if not any(isinstance(message, ModelResponse) for message in messages):
                 raise  # never got going: a bad key or model name
             reason = f"stopped by an error: {error}"
-        return Result(in_lab(emulator), reason, run.usage, messages, screens)
+        return Result(
+            in_lab(emulator), reason, run.usage, messages, screens, maps, view
+        )
 
 
 def describe(response: ModelResponse, step: int) -> str:
@@ -127,5 +135,15 @@ def save_run(result: Result, folder: Path) -> None:
     (folder / "messages.json").write_bytes(
         ModelMessagesTypeAdapter.dump_json(result.messages, indent=2)
     )
+    details = {
+        "goal": GOAL,
+        "view": result.view,
+        "reached": result.reached,
+        "reason": result.reason,
+        "maps": result.maps,  # where the player was in each screen
+    }
+    (folder / "run.json").write_text(json.dumps(details, indent=2))
     first, *rest = [Image.open(io.BytesIO(png)) for png in result.screens]
-    first.save(folder / "replay.gif", save_all=True, append_images=rest, duration=400)
+    first.save(
+        folder / "replay.gif", save_all=True, append_images=rest, duration=FRAME_MS
+    )
