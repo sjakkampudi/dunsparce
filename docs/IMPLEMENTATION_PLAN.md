@@ -1,0 +1,177 @@
+# Dunsparce MVP — implementation plan
+
+Source of truth for interfaces: `docs/DESIGN.md` (section numbers below refer to it).
+
+## Ground rules for the executing agent
+
+- Work on `playground/srikanths-mvp`. Clean slate: `origin/test-bootstrap` may be read for PyBoy and ROM facts, never copied from.
+- Milestones are ordered; finish and verify one before starting the next. One commit per milestone, only if the operator has authorized commits.
+- Every milestone ends green on the **gate**: `uv run ruff check && uv run ruff format --check && uv run pytest`.
+- The gate must pass with no ROM, no network and no API key, and must cost nothing.
+- Never stage ROMs, saves, states, runs or `.env`. Never download a ROM.
+- Build only what the milestone names. If the design describes something no milestone asks for, leave it out.
+- If a design interface proves wrong in practice, change the code and update `docs/DESIGN.md` in the same commit, with one line on why.
+- You cannot call a real model and may not have a display. Never try to; never fake the result. Anything needing a key or a window is built, covered by an offline test where possible, and listed as "not executed" in your report.
+- Each milestone has a **Human check**: commands a person runs and what they should see. Make those commands work exactly as written; they are part of acceptance. Stop after each milestone so the person can run them.
+- In the final report, list which ROM, window and live checks were actually executed and which were skipped.
+
+## M0 — Scaffold
+
+Depends on: nothing.
+
+- Add `.gitignore` **first** and alone: `.venv/`, `__pycache__/`, `roms/`, `states/`, `runs/`, `*.gb`, `*.gbc`, `*.ram`, `*.rtc`, `*.state`, `.env`, `*:Zone.Identifier`.
+- `pyproject.toml` (uv, `src/` layout, Python ≥ 3.12): runtime deps `pyboy`, `pillow`, `pydantic`, `pydantic-ai-slim[anthropic]`; dev deps `pytest`, `ruff`, `pre-commit`. Entry point `dunsparce = dunsparce.cli:main`.
+- Pytest markers `rom` and `live`, both skipped by default. `.pre-commit-config.yaml` running ruff. `.github/workflows/ci.yml` running the gate.
+- Empty package with `dunsparce --help`.
+
+Accept: `git status --short` lists nothing under `roms/`; `uv sync` succeeds; gate passes; `uv run dunsparce --help` exits 0.
+
+Human check: `git status --short` (no ROM or `.ram` listed); `uv sync && uv run dunsparce --help` (usage text); `uv run pytest` (passes, nothing collected is fine).
+
+## M1 — Walking skeleton on fakes
+
+Depends on: M0. Design §5, §6, §7, §9.
+
+- `core/types.py`, `core/protocols.py`: only the types the loop touches (Observation, Part, Action, ActionSpec, Decision with `thought`, Usage, Progress, StopReason, Scenario, Limits).
+- `core/environment.py`, `core/runner.py`, `core/limits.py`.
+- `core/trace.py`: run directory, `run.json`, `events.jsonl`, a frame per step, `start.state`, emulator-state hash per step, checkpoints every N steps, console sink.
+- `core/config.py` and `core/registry.py`: TOML to Pydantic models, `assemble()` reporting all incompatibilities at once, `--set key=value`.
+- `testing/`: `FakeEmulator` (its synthetic screen draws the counter, so frames visibly change), `CounterGame` (press A *n* times to win) with one scenario.
+- `actions/controller.py`, `observations/screen.py`, `agents/random.py` (seeded).
+- CLI `run` and `check`. `experiments/fake_random.toml`.
+- Tests: each stop reason; limit arithmetic; unknown cost with a spend limit (assembly error and runtime `cost_unknown`); invalid action handling and the consecutive limit; Ctrl-C writes a checkpoint; missing and misspelt config keys; each compatibility error; manifest and event schema; an AST test that `core/` imports nothing from `pyboy`, `pydantic_ai`, `games`, `emulators`, `agents`.
+
+Accept: `uv run dunsparce run experiments/fake_random.toml` exits 0 and writes `runs/<id>/` with `run.json`, `events.jsonl`, frames and a stop reason; `uv run dunsparce check experiments/fake_random.toml` exits 0; a broken config exits 2 with every problem listed; gate passes.
+
+Human check:
+- `uv run dunsparce run experiments/fake_random.toml`: the console prints one line per step with the action, then a stop reason and the run directory.
+- Open `runs/<id>/run.json` and a few `frames/*.png`: config, seed and stop reason are there; the counter in the frames goes up.
+- `uv run dunsparce run experiments/fake_random.toml --set limits.steps=3`: stops with `step_limit` after 3 steps.
+- `uv run dunsparce run experiments/fake_random.toml --set agent.type=nope --set limits.steps=0`: exits 2 and names both problems.
+- Run it twice with the same seed: the two `events.jsonl` files have the same actions and state hashes.
+
+## M2 — Real emulator
+
+Depends on: M1. Design §5.2, §12.
+
+- `emulators/pyboy.py`: headless, ROM loaded from bytes so no `.ram` is read or written, `run(frames, held)`, side-effect-free `screen()`, `read`, `save_state`, `load_state`. Record PyBoy's version.
+- Optional window: a `window` option on the adapter opens PyBoy's SDL window and runs at real-time speed while frames advance (configurable `speed`); default stays headless at full speed. The runner and core know nothing about it.
+- A test fixture that assembles a tiny homebrew cartridge (a few bytes that copy joypad state to RAM). No commercial ROM.
+- `testing/emulator_contract.py`: one parametrised suite run against the fake and PyBoy: determinism by state hash, state round-trip, `screen()` and `read()` do not change the future, held buttons reach the program, no file appears beside the ROM.
+- One offline test builds the PyBoy adapter with the window option against PyBoy's null window, to prove the option does not change state hashes. Opening a real window is the human's check in M3.
+
+Accept: `uv run pytest -k contract -v` shows the suite passing for both implementations; gate passes.
+
+Human check: `uv run pytest -k contract -v` (each contract test listed twice, once per emulator, all passed); `ls roms/` before and after the full test run (no new files).
+
+## M3 — Pokémon Red end to end
+
+Depends on: M2. Design §5.3, §5.6.
+
+- `games/pokemon_red/game.py`: `identify` accepts only SHA-1 `ea9bcae617fdf159b045185467ae58b2e4a48b9a`.
+- `games/pokemon_red/memory.py`: only current map, player x and y. Each address cites its pret/pokered symbol and has a `rom` test that checks it at two known points.
+- State handling: `states/` with sidecar JSON (ROM SHA-1, emulator name and version, how made); mismatch is an assembly error.
+- `dunsparce state build pokemon_red/bedroom`: a scripted input route from power-on to the first controllable frame in the bedroom. This is required because the executing agent cannot play by hand. `dunsparce play` (SDL window, hotkey to save a state) is optional in this milestone; skip it if no display is available and say so.
+- Scenario `pokemon_red/exit_house`: start bedroom state, success when the current map is Pallet Town.
+- `agents/scripted.py`: plays a fixed action list from the config. `experiments/red_exit_house_scripted.toml` and `red_exit_house_random.toml`.
+- Live window: `dunsparce run <exp> --window` (same as `--set emulator.window=true`) shows the game as the agent plays, with step, thought and action printed in the terminal by the console sink. The picture holds still while the agent is deciding. Recorded in `run.json` as a display setting, not as assistance; state hashes must be identical with and without it.
+- ROM path from config or `DUNSPARCE_ROM`; a missing or wrong ROM is a clear exit-2 error.
+
+Accept (ROM present): `uv run dunsparce state build pokemon_red/bedroom` writes the state and sidecar; `uv run pytest -m rom` passes; `uv run dunsparce run experiments/red_exit_house_scripted.toml` ends with `success`; the random experiment ends with `step_limit`; the same scripted run with `--window` shows the game and produces the same final state hash as the headless run (if no display exists, report it as unexecuted). Accept (no ROM): the same tests report as skipped and the gate passes.
+
+Human check (needs the ROM at `roms/pokemon_red.gb`, no key):
+- `uv run dunsparce state build pokemon_red/bedroom`: prints the state path and its hash. Run it again: same hash.
+- `uv run pytest -m rom -v`: passes, nothing skipped.
+- `uv run dunsparce run experiments/red_exit_house_scripted.toml --window`: a Game Boy window opens, the player walks downstairs and out of the front door, the console prints each step, the run ends with `success`.
+- The last PNG in `runs/<id>/frames/` shows Pallet Town.
+- `uv run dunsparce run experiments/red_exit_house_random.toml --set limits.steps=30`: ends with `step_limit`; frames show the player wandering.
+- `mv roms/pokemon_red.gb /tmp/ && uv run dunsparce check experiments/red_exit_house_scripted.toml; mv /tmp/pokemon_red.gb roms/`: exit 2 with a message naming the missing ROM.
+
+## M4 — Watch and compare
+
+Depends on: M1 (build on fakes), M3 (verify on the ROM). Design §7, §9.1.
+
+- `agents/replay.py` and `dunsparce replay <run>`: re-execute recorded actions from `start.state` through the normal runner, compare the state hash at every step, report the first mismatching step, exit non-zero on mismatch.
+- `replay --window` (SDL, thought and action printed to the terminal per decision, `--speed`), `--video out.gif`, `--to-step N --save-state <path>`.
+- `dunsparce view <run>`: one self-contained `view.html` with frame, thought, action, action error, running cost and milestones per step; keyboard stepping, slider, play. No server, no framework. Must work on finished, interrupted and empty runs.
+- `dunsparce runs` (one line per run from `run.json`) and `runs --diff A B`. `run --label`, `run --from <run>`.
+- Tests on fakes: replay matches; a tampered action is caught at the right step; `view.html` contains each step's thought and action; `runs --diff` names the changed key.
+
+Accept: after `uv run dunsparce run experiments/fake_random.toml`, `uv run dunsparce replay runs/<id>` exits 0 and `uv run dunsparce view runs/<id> --no-open` writes `view.html`; with the ROM, replaying the M3 scripted run verifies and `--video` writes a file; gate passes. If no display exists, `--window` is implemented but reported as unexecuted. The random and scripted agents put a short `thought` on each decision ("random choice", or the script's own comment per action) so that thoughts are visible here, before any model exists.
+
+Human check (no key):
+- `uv run dunsparce runs`: one line per earlier run with scenario, agent, stop reason, steps, cost.
+- `uv run dunsparce view runs/<scripted Red run>`: a page opens; arrow keys step through frames, and each step shows its thought and action; the final step shows the `success` milestone.
+- `uv run dunsparce replay runs/<scripted Red run>`: prints "verified N steps".
+- `uv run dunsparce replay runs/<scripted Red run> --window`: the walk plays smoothly in a window while the terminal prints thought and action per decision.
+- `uv run dunsparce replay runs/<scripted Red run> --video /tmp/run.gif`: the GIF plays with captions.
+- Edit one action in a copy of a run's `events.jsonl`, replay the copy: non-zero exit naming that step.
+- Run the scripted experiment with `--label a` and again with `--label b --set actions.max_sequence=5`; `uv run dunsparce runs --diff <a> <b>` prints exactly the label and that key.
+
+## M5 — LLM agent, offline
+
+Depends on: M1. Can be built in parallel with M2–M4. Design §8.
+
+- `core/resources.py`: Markdown with front matter, `pinned` and `catalog` selection, id, version and SHA-256 into the manifest. Assistance block derived from the assembled components.
+- `games/pokemon_red/resources/controls.md` and two or three short Generation I files. Write them fresh.
+- `agents/llm.py`, the only module importing `pydantic_ai`: single-request API, own message list, action tools from `ActionSpec`s, internal `read_resource` and `update_notes`, a stated thought per decision into `Decision.thought`, exchanges to `agent/exchanges.jsonl`, block-wise history trimming, images for the last `image_turns` only, bounded retries then `AgentError`, cost `None` when the model has no price.
+- Tests with Pydantic AI's function and test models: tool call to Action; internal tool then action; malformed output then invalid action; retry then `AgentError`; usage and cost summed across requests; unpriced model with a spend limit; trimming keeps the prefix stable; thought appears in the event and in `view.html`.
+- `agents/llm_stub.py`: `model = "stub"`, a scripted model built on Pydantic AI's function model (design §8.2). It returns the (thought, tool call) pairs listed under `[agent.stub]` in the experiment, then repeats the last; reports token counts and a configurable price or no price. The rest of the path is the real agent. `agent.explain = false` drops the request for a stated thought.
+- `experiments/fake_llm_stub.toml` (fake game) and `experiments/red_exit_house_llm_stub.toml` (stub script that walks out of the house, including one `read_resource` call, one `update_notes` call and one deliberately invalid action).
+- `experiments/red_exit_house_haiku.toml` (model `anthropic:claude-haiku-5-5`, 200 steps, $2). `dunsparce check` on it must pass without a key; a missing key is reported only by `run`, as an exit-2 error before any step.
+
+Accept: `uv run pytest tests/agents -v` passes offline; `uv run dunsparce run experiments/fake_llm_stub.toml` writes thoughts, resources and usage to the trace; `grep -rl pydantic_ai src/dunsparce --include=*.py` prints only `agents/llm.py` and `agents/llm_stub.py`; gate passes.
+
+Human check (ROM, no key, no spend):
+- `uv run dunsparce run experiments/red_exit_house_llm_stub.toml --window`: the game plays in the window; the console shows the stub's thought before each action, the resource read, the rejected action with its error, and ends with `success`.
+- `uv run dunsparce view runs/<id>`: thoughts, the resource read and the rejected action appear on their steps; the running token and cost figures increase.
+- `runs/<id>/run.json`: model is recorded as `stub`; the resources list has ids and hashes; the assistance block lists the screen part as `human` and the controller actions.
+- `runs/<id>/agent/exchanges.jsonl`: one entry per model request, with the full prompt. Read one: the system prompt contains the goal and the pinned controls resource, and only the last `image_turns` turns carry images.
+- `uv run dunsparce run experiments/red_exit_house_llm_stub.toml --set limits.spend_usd=0.001`: stops with `spend_limit`.
+- Same with `--set agent.stub.price=none --set limits.spend_usd=1`: refuses at assembly, or stops with `cost_unknown`, as the design specifies.
+- `env -u ANTHROPIC_API_KEY uv run dunsparce run experiments/red_exit_house_haiku.toml`: exit 2, message names the missing key, no run directory with steps.
+
+## M6 — Live smoke test and README
+
+Depends on: M3, M4, M5. The executing agent builds everything here and runs none of the paid parts. A person with `ANTHROPIC_API_KEY` runs the human check; until they have, the MVP is "built, live path unverified".
+
+- `tests/live/test_smoke.py` (marker `live`, needs `DUNSPARCE_LIVE=1`): five decisions on `exit_house`, $0.05 cap, asserts valid actions, non-null cost and a thought per step.
+- `run --trials N` (seeds `seed … seed+N-1`, shared `group` id).
+- README: install, ROM setup, state build, fake run, scripted Red run, live run, view, replay, runs, how to pursue Brock, what CI does and does not cover.
+- README documents loading the key from a gitignored `.env` (`uv run --env-file .env dunsparce run ...`).
+- Leave a clearly marked placeholder in the README for measured tokens and cost per decision; the person fills it in after the first live run and corrects the estimate in design §3 item 2.
+
+Accept (agent): the gate passes; `uv run pytest -m live` without `DUNSPARCE_LIVE=1` reports the test as skipped; `--trials 3` on the fake experiment writes three run directories with seeds 0, 1, 2 and one group id; every README command that needs no key has been run from a fresh clone; the report states that the live test was not executed.
+
+Human check (needs a key; expected spend well under $1):
+- `DUNSPARCE_LIVE=1 uv run --env-file .env pytest -m live -v`: passes.
+- `uv run --env-file .env dunsparce run experiments/red_exit_house_haiku.toml --set limits.steps=30 --set limits.spend_usd=0.50 --window`: the model plays; its thoughts print before each action; it stops on `success` or a limit.
+- `uv run dunsparce view runs/<id>`: thoughts are the model's own and match what the screen shows; cost is a number, not "unknown".
+- `uv run dunsparce replay runs/<id>`: verifies.
+- `run.json` shows the model name the provider reported.
+- Note tokens and cost per decision from `run.json` into the README placeholder.
+
+**MVP is complete here**, once the M6 human check has been run. Criteria in `MVP_CONTEXT.md` map to milestones as: 1 → M0, M6; 2 → M1, M3; 3 → M5, M6; 4 → M0, M1, M5; 5 → M1, M3, M4; 6 → M1, M2; 7 → M6.
+
+## M7 — Brock readiness (after the MVP)
+
+Depends on: M6.
+
+- Memory reads for badges, party count and the flags behind the ordered milestones (starter, Viridian City, parcel delivered, Viridian Forest, Pewter City, Boulder Badge), each with a `rom` test.
+- Scenario `pokemon_red/brock`. `Agent.save` and `load` for the LLM agent; `dunsparce resume <run>`, recorded as an operator intervention.
+- Test: a long scripted run interrupted and resumed has the same totals and final state hash as an uninterrupted one.
+
+Accept: `uv run pytest -m rom` passes including the new reads; the interrupt-and-resume test passes; `uv run dunsparce check experiments/red_brock_haiku.toml` exits 0. Running the attempt itself is the operator's decision and spend.
+
+Human check: start `uv run dunsparce run experiments/red_exit_house_llm_stub.toml --window`, press Ctrl-C midway (ends `interrupted`), then `uv run dunsparce resume runs/<id>`: play continues from the same spot and ends with `success`; `run.json` records one operator intervention.
+
+## Not in this plan
+
+Privileged text observation, MP4 output, replay from a mid-run checkpoint, sequence interrupts, macro actions, shared memory, summarisation, a second real game or emulator, a second provider, JEV, SQLite, dashboards. See design §13.
+
+## Decisions settled while planning (now also in the design)
+
+- The standard start state is built by a scripted route, so anyone (including an agent) can regenerate it. Hand capture through `play` stays optional.
+- A live window during `run` is in the MVP as an option (M2 adapter support, M3 CLI flag). Real-time playback makes runs slower in wall-clock terms, so `wall_seconds` limits bite sooner with the window on.
+- A stub model (`model = "stub"`) lets the whole LLM-agent path be run, watched and replayed from the CLI with no key.
+- Replay and the viewer come after the first real-ROM run (M3), and before any paid run.
