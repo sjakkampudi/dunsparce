@@ -325,3 +325,48 @@ def test_interrupted_red_run_resumes_to_the_same_end(
     }
     assert len(b["interventions"]) == 1
     assert main(["replay", str(broken)]) == 0
+
+
+# -- settling ------------------------------------------------------------------------------------
+
+
+def test_settled_screenshots_show_the_finished_scene(
+    red_rom_path: Path, bedroom_state: Path
+) -> None:
+    from dunsparce.actions.controller import ControllerActions
+    from dunsparce.core.types import Action
+
+    controller = ControllerActions(PyBoyEmulator.buttons, settle_quiet_frames=30)
+    emu = emulator_at(red_rom_path, bedroom_state)
+
+    def act(*buttons: str) -> None:
+        controller.execute(Action("press_buttons", {"buttons": list(buttons)}), emu)
+
+    def letters() -> list[str]:
+        return [r.replace("·", "").strip() for r in memory.screen_text(emu)]
+
+    act("RIGHT", *["UP"] * 5)
+    act("RIGHT", "RIGHT", "RIGHT")  # onto the stairs: a fade into the ground floor
+    assert memory.current_map(emu) == memory.REDS_HOUSE_1F
+    settled = emu.screen().tobytes()
+    emu.run(120)
+    assert emu.screen().tobytes() == settled  # nothing was still fading in
+
+    act(*["DOWN"] * 5)
+    act(*["LEFT"] * 4, "DOWN", "DOWN")  # out of the door into Pallet Town
+    act(*["RIGHT"] * 5)
+    act(*["UP"] * 5)  # stopped by Oak
+    for _ in range(4):
+        act("B")
+        text = letters()
+        emu.run(90)
+        assert letters() == text  # the text box was complete when the screenshot was taken
+    emu.close()
+
+
+def test_llm_experiments_settle_and_record_it(workdir: Path) -> None:
+    assert main(["run", "experiments/red_exit_house_llm_stub.toml", "--set", 'rom.path=""']) == 0
+    run = max((workdir / "runs").iterdir(), key=lambda p: p.stat().st_mtime)
+    data = json.loads((run / "run.json").read_text())
+    assert data["stop_reason"] == "success"
+    assert data["assistance"]["action_timing"]["settle"] is True

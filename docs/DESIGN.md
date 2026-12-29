@@ -860,6 +860,27 @@ Small refinements to the sketches above, each with the reason. None changes a bo
   decision; that decision's requests stay in `exchanges.jsonl` but not in the totals.
 - `resume` appends to the same run directory and records `interventions` in `run.json`
   (M7); the viewer marks the step after which a run was resumed.
+- **Settling before the screenshot (after M7).** The first Brock attempt showed the agent
+  screenshots taken mid-animation: half-typed text, fades and scripted walks. It spent most
+  decisions pressing A at text it could not yet read and misread scenes (it thought it was
+  in Pallet Town while Oak was walking it into the lab). The controller now takes
+  `settle_quiet_frames`: after each action the game runs, with no input, until no screen
+  not already seen since the action ended has appeared for that many frames, or
+  `settle_max_frames` pass. Exact stillness would never settle outdoors, where flowers and
+  water animate about every 21 frames; idle animations cycle through screens already seen,
+  while typing, fades and scrolling keep producing new ones. Measured on Red with 30 quiet
+  frames: about 30 frames when idle, 70 after the stairs fade, about 190 through the front
+  door, and every settled text box complete with its continue arrow. It reads only the
+  screen, so the agent gets nothing a person could not see; it is recorded under
+  `assistance.action_timing`. On in the LLM experiments, off by default and in the scripted
+  and random baselines. This is the screen-based form of the input-readiness detection T5
+  deferred; long sequences still run blind between presses (§3 item 3).
+- With settling on, `exit_house` succeeds on a fully drawn Pallet Town, which resolves the
+  M3 last-frame issue for those runs.
+- **The bedroom state sets text speed FAST and battle animations OFF (after M7)**, through
+  the title screen's OPTION menu, as any player may. It shortens the text and animations the
+  agent waits through. The route checks `wOptions` (0xD355) before going on. The state's
+  hash changed, so `run --from` refuses runs recorded from the old state.
 - Ruff excludes Markdown (M0): current ruff formats Python inside Markdown code blocks and
   would rewrite these sketches.
 

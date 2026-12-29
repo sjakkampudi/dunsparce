@@ -19,6 +19,7 @@ Y_COORD = 0xD361  # wYCoord: player's tile row on the current map
 X_COORD = 0xD362  # wXCoord: player's tile column on the current map
 TILE_MAP = 0xC3A0  # wTileMap: the game's 20x18 copy of the screen's tiles, text included
 PARTY_COUNT = 0xD163  # wPartyCount: Pokémon in the party, 0-6
+OPTIONS = 0xD355  # wOptions: bits 0-2 text delay (1 fast, 3 medium, 5 slow), bit 7 animation off
 OBTAINED_BADGES = 0xD356  # wObtainedBadges: one bit per badge, BIT_BOULDERBADGE = 0
 EVENT_FLAGS = 0xD747  # wEventFlags: one bit per event; flag n is byte n // 8, bit n % 8
 
@@ -28,6 +29,8 @@ EVENT_OAK_GOT_PARCEL = 0x38  # the parcel has been delivered to Oak
 EVENT_GOT_OAKS_PARCEL = 0x39  # the parcel has been picked up in the Viridian mart
 EVENT_BEAT_BROCK = 0x77
 BOULDER_BADGE_BIT = 0
+TEXT_DELAY_MASK, TEXT_DELAY_FAST = 0b111, 0b001  # ram_constants.asm
+BIT_BATTLE_ANIMATION = 7  # set: battle animations off
 
 SCREEN_COLUMNS, SCREEN_ROWS = 20, 18
 
@@ -50,6 +53,10 @@ def current_map(emu: MemoryReader) -> int:
 def position(emu: MemoryReader) -> tuple[int, int, int]:
     """(map id, x, y)."""
     return current_map(emu), emu.read(X_COORD)[0], emu.read(Y_COORD)[0]
+
+
+def options(emu: MemoryReader) -> int:
+    return emu.read(OPTIONS)[0]
 
 
 def party_count(emu: MemoryReader) -> int:

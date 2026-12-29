@@ -61,11 +61,33 @@ def _wait_for_steady_screen(emu: Emulator, steady_checks: int = 8, limit: int = 
     raise RouteError("the screen never settled")
 
 
+def _set_options(emu: Emulator) -> None:
+    """Text speed FAST and battle animations OFF, as any player may choose in OPTION. Less
+    time spent typing text and playing animations means fewer screenshots of half-drawn
+    screens (design §15)."""
+    _press(emu, "DOWN")  # OPTION
+    _press(emu, "A", frames=60)
+    if not _shows(emu, "TEXT SPEED"):
+        raise RouteError("the OPTION screen did not open")
+    _press(emu, "LEFT")  # TEXT SPEED: FAST
+    _press(emu, "DOWN")
+    _press(emu, "RIGHT")  # BATTLE ANIMATION: OFF
+    _press(emu, "B", frames=60)  # keep and leave
+    value = memory.options(emu)
+    fast = value & memory.TEXT_DELAY_MASK == memory.TEXT_DELAY_FAST
+    if not fast or not value & (1 << memory.BIT_BATTLE_ANIMATION):
+        raise RouteError(f"options not set: wOptions = {value:#010b}")
+    if not _shows(emu, "NEW GAME"):
+        raise RouteError("did not return to the title menu after OPTION")
+
+
 def build_bedroom(emu: Emulator) -> None:
     """Power-on to the bedroom as RED, with rival BLUE, on the first controllable frame
     once the map has faded in."""
     _press_until(emu, "START", "NEW GAME", limit=120)
-    _press(emu, "A", frames=100)  # NEW GAME (a fresh cartridge has no CONTINUE)
+    _set_options(emu)
+    _press(emu, "UP")  # back to NEW GAME (a fresh cartridge has no CONTINUE)
+    _press(emu, "A", frames=100)
     for _who in ("player", "rival"):
         _press_until(emu, "B", "NEW NAME", limit=300)  # B advances Oak's speech
         _press(emu, "DOWN")  # the first preset name: RED, then BLUE
@@ -85,8 +107,8 @@ RECIPES = {
     "bedroom": StateRecipe(
         name="bedroom",
         description=(
-            "New game as RED with rival BLUE; the first controllable frame in the bedroom, "
-            "after the map has faded in."
+            "New game as RED with rival BLUE, text speed FAST and battle animations OFF; the "
+            "first controllable frame in the bedroom, after the map has faded in."
         ),
         build=build_bedroom,
     )

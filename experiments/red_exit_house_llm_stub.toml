@@ -17,6 +17,8 @@ screen = { scale = 3 }
 [actions]
 type = "controller"
 max_sequence = 10
+settle_quiet_frames = 30            # after each action, wait until the screen is still
+settle_max_frames = 300
 
 [agent]
 type = "llm"

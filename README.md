@@ -47,9 +47,9 @@ sha1sum roms/pokemon_red.gb
 
 ### Start state
 
-Experiments start in the bedroom, on the first controllable frame of a new game. Build it
-once, by a scripted route from power-on; the same ROM and PyBoy version always give the
-same bytes:
+Experiments start in the bedroom, on the first controllable frame of a new game, with text
+speed FAST and battle animations OFF. Build it once, by a scripted route from power-on; the
+same ROM and PyBoy version always give the same bytes (rebuild it after updating dunsparce):
 
 ```sh
 uv run dunsparce state build pokemon_red/bedroom
