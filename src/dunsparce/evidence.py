@@ -335,7 +335,9 @@ def annotate(emulator: Emulator, note: str = "") -> Image.Image:
     draw.multiline_text(
         (width * 2 + 20, 5), claims, "black", ImageFont.load_default(15), spacing=3
     )
-    draw.text((8, height + 18), note, "black", ImageFont.load_default(18))
+    draw.text(
+        (8, height + 18), note.replace("é", "e"), "black", ImageFont.load_default(18)
+    )
     return canvas
 
 
@@ -403,7 +405,7 @@ def playthrough(play: Playthrough, rom: Path) -> None:
         play.check_every_sign()
         for _ in range(5):
             play.step("right")
-        play.scene("blues_house", "house and sign boxed red, its door blue")
+        play.scene("blues_house", "house boxed red, its sign gold, its door blue")
         for _ in range(5):
             play.step("up")
         press_until(emulator, "b", lambda: "OAK" in (screen_text(pyboy) or ""), 20)
