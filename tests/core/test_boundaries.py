@@ -51,6 +51,7 @@ GENERIC_NAVIGATION = [
     SRC / "observations" / "nav.py",
     SRC / "observations" / "screen.py",
     SRC / "agents" / "navigation.py",
+    SRC / "agents" / "navmap.py",
     SRC / "agents" / "llm.py",
 ]
 # Words that would tie generic code to one game (prompt text included).

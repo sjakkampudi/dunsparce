@@ -21,7 +21,10 @@ Written 29 Dec 2026 for an implementing agent. It follows `docs/reports/2026-12-
   and names the player's tile correctly; gate and `-m rom` green. The image the model sees is
   in `observations/`, not `frames/` (raw screen). Paid batch: `--label nav-grid` (N3's
   `--set`s plus `--set observation.screen.grid=true`).
-- N5 to N7: not started.
+- N5: built and committed. Agent's check: the Red stub run with the map on records the
+  Pallet-to-Route-1 exit at the right cells and the map renders sensibly; gate and `-m rom`
+  green. Paid batch: `--label nav-map` (N4's `--set`s plus `--set agent.navigation.map=true`).
+- N6 and N7: not started.
 
 ## Goal
 

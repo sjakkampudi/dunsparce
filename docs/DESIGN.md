@@ -992,6 +992,19 @@ Small refinements to the sketches above, each with the reason. None changes a bo
   an `assistance` mapping; assembly records any under `assistance.observation_aids` (absent
   when none, so older manifests are unchanged). `frames/` still holds the raw screen; the
   image the model saw is in `observations/`.
+- **A map learned from play (N5).** `agents/navmap.py`, fed only by the `nav` part and the
+  last action's press report (`Observation.last_action_report`, which the controller fills
+  whenever the game offers `nav`, whether or not `report_presses` is on). Per area and cell:
+  kind, stood on, and the directions it was entered or blocked from. A "turned" press is no
+  evidence. Kind guesses are counted from the cells' own marks across all areas, so clearing
+  a cell by standing on it also removes its block from the counts; a guess needs
+  `agent.navigation.min_evidence` (default 2) tried cells. Beyond the plan's legend, `%` marks
+  a cell entered from one side and blocked from another (a one-way ledge). The rendered text
+  also lists the ways into the area that were used. Only the newest turn carries the map:
+  when a turn is no longer newest, its map is replaced by a one-line stub (the cached prompt
+  prefix then ends one turn earlier). The map is in the agent's checkpoint under `navmap`
+  (absent when the switch is off), and under `assistance.memory.learned_map`. The viewer
+  shows it unwrapped.
 - Ruff excludes Markdown (M0): current ruff formats Python inside Markdown code blocks and
   would rewrite these sketches.
 

@@ -28,6 +28,7 @@ from pydantic_ai.direct import model_request_sync
 from pydantic_ai.tools import ToolDefinition
 
 from dunsparce.agents import navigation as navaid
+from dunsparce.agents.navmap import NavMap, replace_maps
 from dunsparce.core.navigation import NavState, position_line
 from dunsparce.core.resources import ResourceCatalog
 from dunsparce.core.types import (
@@ -141,6 +142,14 @@ class LLMAgent:
         self.navigation: dict[str, Any] | None = (  # recorded in the assistance block
             self.nav_options.assistance() if self.nav_options.any else None
         )
+        self.navmap: NavMap | None = None  # the learned map (agent.navigation.map), per run
+        if self.nav_options.map:
+            self.memory["learned_map"] = {
+                "window": [self.nav_options.map_width, self.nav_options.map_height],
+                "similarity": "exact kind",
+                "min_evidence": self.nav_options.min_evidence,
+                "shown": "newest turn only",
+            }
         self.api_retries = api_retries
         self.retry_backoff_s = retry_backoff_s
         self.sleep: Callable[[float], None] = time.sleep
@@ -200,6 +209,8 @@ class LLMAgent:
         self.turns = []
         self.step = 0
         self.exchanges_path = ctx.workdir / "exchanges.jsonl"
+        if self.nav_options.map:
+            self.navmap = NavMap(self.nav_options.min_evidence)
         self._committed = self._serialize()
 
     def save(self) -> bytes | None:
@@ -218,6 +229,8 @@ class LLMAgent:
         self.identity.update(data.get("identity", {}))
         if self._stub_position is not None and data.get("stub_position") is not None:
             self._stub_position["next"] = data["stub_position"]
+        if self.nav_options.map:
+            self.navmap = NavMap.from_json(data["navmap"])
         self.turns = [
             Turn(
                 messages=list(m.ModelMessagesTypeAdapter.validate_python(t["messages"])),
@@ -235,8 +248,10 @@ class LLMAgent:
         self._committed = state
 
     def _serialize(self) -> bytes:
+        extra = {} if self.navmap is None else {"navmap": self.navmap.to_json()}
         return json.dumps(
             {
+                **extra,
                 "version": 2,
                 "step": self.step,
                 "notes": self.notes,
@@ -288,6 +303,8 @@ class LLMAgent:
             parts.append(self._notes_instructions())
         if self.nav_options.position:
             parts.append(navaid.POSITION_INSTRUCTIONS)
+        if self.nav_options.map:
+            parts.append(navaid.MAP_INSTRUCTIONS)
         catalog: ResourceCatalog = ctx.resources
         for resource in catalog.pinned:
             parts.append(f"## Reference: {resource.title} ({resource.id})\n\n{resource.body}")
@@ -353,6 +370,8 @@ class LLMAgent:
         assert self.ctx is not None, "setup() was not called"
         self.step += 1
         turn = Turn(messages=[self._observation_request(obs)])
+        if self.navmap is not None and self.turns:
+            self.turns[-1].messages = [_without_map(msg) for msg in self.turns[-1].messages]
         self.turns.append(turn)
         self._trim()
 
@@ -487,6 +506,14 @@ class LLMAgent:
         if nav is not None and self.nav_options.position:
             self._shown_navigation["position"] = position_line(nav)
             content.append(f"Your position: {position_line(nav)}")
+        if self.navmap is not None:
+            self.navmap.update(nav, obs.last_action_report)
+            if nav is not None:
+                text = self.navmap.render(
+                    nav, self.nav_options.map_width, self.nav_options.map_height
+                )
+                self._shown_navigation["map"] = text
+                content.append(text)
         for name, part in obs.parts.items():
             if part.source == "nav":
                 continue  # privileged; used by the navigation aids, never shown raw
@@ -786,6 +813,20 @@ def _without_images(request: m.ModelRequest) -> m.ModelRequest:
                 for c in part.content
             ]
             parts.append(m.UserPromptPart(content=content, timestamp=part.timestamp))
+        else:
+            parts.append(part)
+    return m.ModelRequest(parts=parts)
+
+
+def _without_map(message: m.ModelMessage) -> m.ModelMessage:
+    if not isinstance(message, m.ModelRequest):
+        return message
+    parts: list[m.ModelRequestPart] = []
+    for part in message.parts:
+        if isinstance(part, m.UserPromptPart) and not isinstance(part.content, str):
+            parts.append(
+                m.UserPromptPart(content=replace_maps(part.content), timestamp=part.timestamp)
+            )
         else:
             parts.append(part)
     return m.ModelRequest(parts=parts)

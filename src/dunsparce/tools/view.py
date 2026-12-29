@@ -139,6 +139,7 @@ TEMPLATE = """<!DOCTYPE html>
   .jumps a { margin-right: 10px; cursor: pointer; text-decoration: underline; }
   .seen img { width: 160px; image-rendering: pixelated; border: 1px solid var(--line); }
   pre { background: #8881; padding: 8px; overflow: auto; max-height: 220px; margin: 4px 0; white-space: pre-wrap; word-break: break-word; }
+  pre.map { white-space: pre; word-break: normal; max-height: none; line-height: 1.15; }
   .numbers span { margin-right: 16px; }
 </style>
 </head>
@@ -217,7 +218,7 @@ function show(i) {
     const shown = (s.info || {}).navigation;
     if (shown) {
       html += `<div class="label">Navigation shown to the model</div>`;
-      for (const [k, v] of Object.entries(shown)) html += `<div style="color:var(--muted)">${esc(k)}</div><pre>${esc(typeof v === "string" ? v : JSON.stringify(v, null, 2))}</pre>`;
+      for (const [k, v] of Object.entries(shown)) html += `<div style="color:var(--muted)">${esc(k)}</div><pre${k === "map" ? ' class="map"' : ""}>${esc(typeof v === "string" ? v : JSON.stringify(v, null, 2))}</pre>`;
     }
     const read = (s.info || {}).resources_read || [];
     if (read.length) html += `<div class="label">Resources read</div><div>${read.map(esc).join(", ")}</div>`;
