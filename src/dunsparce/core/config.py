@@ -266,6 +266,17 @@ class Assembly:
                 ],
                 "memory": getattr(self.agent, "memory", None),
                 **(
+                    {"observation_aids": aids}
+                    if (
+                        aids := {
+                            o.id: dict(a)
+                            for o in self.observers
+                            if (a := getattr(o, "assistance", None))
+                        }
+                    )
+                    else {}
+                ),
+                **(
                     {"navigation": self.agent.navigation}
                     if getattr(self.agent, "navigation", None) is not None
                     else {}

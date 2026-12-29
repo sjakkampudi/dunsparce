@@ -984,6 +984,14 @@ Small refinements to the sketches above, each with the reason. None changes a bo
   timestamps aside). The switches go to `assistance.navigation`, present only when one is
   on. The agent records the navigation text it showed in each step's `info.navigation`; the
   viewer shows it, and summarises the `nav` part instead of printing its cells.
+- **Coordinates on the screenshot (N4).** `observation.screen.grid = true` makes the screen
+  adapter draw each visible cell's outline (thin, translucent) and label x along the top row
+  of cells and y along the left column, using only the cell rectangles and coordinates of the
+  game's `NavState`. It draws only while `free`; text, menu and battle screens are unmarked.
+  With the switch on the adapter requires the `navigation` capability. An adapter may expose
+  an `assistance` mapping; assembly records any under `assistance.observation_aids` (absent
+  when none, so older manifests are unchanged). `frames/` still holds the raw screen; the
+  image the model saw is in `observations/`.
 - Ruff excludes Markdown (M0): current ruff formats Python inside Markdown code blocks and
   would rewrite these sketches.
 

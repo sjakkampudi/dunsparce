@@ -524,6 +524,45 @@ def test_nav_cells_keep_their_kind_when_the_view_scrolls(
     emu.close()
 
 
+def test_screen_grid_labels_name_the_players_x_and_y_and_skip_menus(
+    red_rom_path: Path, route1_state: Path, tmp_path: Path
+) -> None:
+    """N4: the label over the player's column is the player's x, the one beside the player's
+    row is the player's y; with the start menu open nothing is drawn."""
+    import io
+
+    from PIL import Image, ImageChops
+
+    from dunsparce.observations.screen import ScreenObservation, grid_labels
+
+    game = PokemonRed()
+    emu = emulator_at(red_rom_path, route1_state)
+    plain, grid = ScreenObservation(scale=3), ScreenObservation(scale=3, grid=True)
+
+    def shown(observer: ScreenObservation) -> Image.Image:
+        data = observer.observe(emu, game)["screen"].data
+        return Image.open(io.BytesIO(data)).convert("RGB")
+
+    for buttons in ((), ("RIGHT",), ("LEFT", "LEFT", "UP")):
+        press(emu, *buttons)
+        emu.run(30)
+        state = game.nav(emu)
+        assert state.free
+        (me,) = [c for c in state.cells if (c.x, c.y) == (state.x, state.y)]
+        labels = grid_labels(state, 3)
+        (over,) = [lb for lb in labels if lb.axis == "x" and lb.cell[0] == me.rect[0] * 3]
+        (beside,) = [lb for lb in labels if lb.axis == "y" and lb.cell[1] == me.rect[1] * 3]
+        assert (over.text, beside.text) == (str(state.x), str(state.y))
+        assert ImageChops.difference(shown(plain), shown(grid)).getbbox() is not None
+    shown(grid).save(tmp_path / "grid.png")  # for a look by eye when debugging
+
+    press(emu, "START")
+    emu.run(20)
+    assert not game.nav(emu).free
+    assert ImageChops.difference(shown(plain), shown(grid)).getbbox() is None
+    emu.close()
+
+
 def test_scripted_bump_run_counts_two_blocked_one_repeat(
     workdir: Path, route1_state: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

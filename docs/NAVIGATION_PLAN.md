@@ -13,7 +13,15 @@ Written 29 Dec 2026 for an implementing agent. It follows `docs/reports/2026-12-
   with `--set 'observation.parts=["screen","nav"]' --set agent.navigation.position=true`,
   then `uv run dunsparce view runs/<id>`. Paid batch: `--label nav-position` (N2's `--set`s
   plus these two).
-- N4 to N7: not started.
+- 29 Dec 2026, the operator: they will check the milestones only once the whole plan is
+  done. The agent runs each human check itself and goes on; paid batches wait for N7.
+  Agent's checks of N1 to N3: the grid-world and Red stub runs with all N2 and N3 switches
+  on stop at the first blocked press, report each press and show the position line.
+- N4: built and committed. Agent's check: a Red sample at scale 3, read by eye, is legible
+  and names the player's tile correctly; gate and `-m rom` green. The image the model sees is
+  in `observations/`, not `frames/` (raw screen). Paid batch: `--label nav-grid` (N3's
+  `--set`s plus `--set observation.screen.grid=true`).
+- N5 to N7: not started.
 
 ## Goal
 
@@ -129,7 +137,7 @@ Human check: the viewer shows the line on each step. The operator runs `--label 
 
 Accept: a rom test checks that the label over the player's column equals the player's x; a gate test does the same on the grid-world fake.
 
-Human check: open a few `frames/` images. The operator runs `--label nav-grid`.
+Human check: open a few `observations/` images (`frames/` is the raw screen). The operator runs `--label nav-grid`.
 
 ### N5: A map learned from play
 

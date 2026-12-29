@@ -49,6 +49,7 @@ GENERIC_NAVIGATION = [
     SRC / "core" / "navigation.py",
     SRC / "actions" / "controller.py",
     SRC / "observations" / "nav.py",
+    SRC / "observations" / "screen.py",
     SRC / "agents" / "navigation.py",
     SRC / "agents" / "llm.py",
 ]
