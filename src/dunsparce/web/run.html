@@ -50,6 +50,14 @@
   .tag.told { background: #1e3d5c; color: #bfdcff; }
   .tag.recalled { background: #54306b; color: #ecd0ff; }
   .tag.guess { background: #5a4313; color: #ffe2a0; }
+  #journal { background: #1c1c1c; border-radius: 8px; padding: 12px 14px; margin-top: 14px; }
+  #pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+    gap: 6px 28px; }
+  #pages ul { margin: 0; padding: 0; list-style: none; }
+  #pages li { margin: 4px 0; padding: 2px 8px; border-left: 3px solid #444; }
+  #pages li.new { border-color: #8ab8ff; background: #1b2636; }
+  #pages .times { color: #f0c674; font-weight: 600; }
+  #pages .used { color: #a0a0a0; }
   @media (max-width: 850px) {
     #turn { grid-template-columns: minmax(0, 1fr); }
     .row { grid-template-columns: 24px 60px minmax(0, 1fr); }
@@ -96,6 +104,11 @@
     <p id="result" style="margin-top: 8px; font-size: 16px"></p>
   </section>
 </div>
+<section id="journal" hidden>
+  <h2>Journal after this turn</h2>
+  <p class="muted" id="audience"></p>
+  <div id="pages"></div>
+</section>
 <div id="story">
   <h2>The whole run, top to bottom</h2>
   <p class="muted">Each row is one turn: the screen it started from, what the model said, what it
@@ -148,6 +161,47 @@ function tagged(parent, text) {
   }
 }
 
+// The journal as it stood after a turn: the doors and text of each place, starting with where the player is.
+function journalAt(turn) {
+  const places = new Map();
+  for (const entry of run.journal) {
+    if (entry.turn > turn) break;
+    const page = places.get(entry.place) ?? { doors: new Map(), heard: new Map() };
+    places.delete(entry.place);
+    places.set(entry.place, page);
+    const fresh = entry.turn === turn;
+    if (entry.kind === "heard") page.heard.set(entry.text, { times: entry.times, fresh });
+    else page.doors.set(`x=${entry.x} y=${entry.y}`, { used: entry.kind === "used", fresh });
+  }
+  const here = run.turns[turn]?.place ?? run.final_place;
+  return [...places].reverse().sort(([a], [b]) => (b === here) - (a === here))
+    .map(([place, page]) => [place === here ? `${place} (here)` : place, page]);
+}
+
+function showJournal(turn) {
+  $("pages").replaceChildren();
+  for (const [place, { doors, heard }] of journalAt(turn)) {
+    const page = add($("pages"), "div", {});
+    add(page, "h3", { textContent: place });
+    const list = add(page, "ul", {});
+    for (const [square, { used, fresh }] of doors) {
+      add(list, "li", { className: fresh ? "new" : "" }).append(`Door ${square}: `);
+      add(list.lastChild, "span", { className: used ? "used" : "",
+        textContent: used ? "used" : "not used" });
+    }
+    for (const [text, { times, fresh }] of [...heard].reverse()) {
+      const item = add(list, "li", { className: fresh ? "new" : "" });
+      if (times > 1) add(item, "span", { className: "times", textContent: `Read ${times} times: ` });
+      const words = text.replaceAll("\n", " ");
+      if (words.length <= 160) { item.append(`“${words}”`); continue; }
+      const more = add(item, "details", {});
+      add(more, "summary", { textContent: `“${words.slice(0, 110)}…”` });
+      add(more, "p", { textContent: words });
+    }
+  }
+  if (!$("pages").children.length) $("pages").textContent = "Nothing yet.";
+}
+
 function outcomeClass(kind) {
   return { rejected: "rejected", nothing: "nothing", place: "place-result" }[kind] ?? "";
 }
@@ -192,10 +246,17 @@ function show(turn, scroll = false) {
   $("result").textContent = data.outcome.text;
   $("result").className = outcomeClass(data.outcome.kind);
 
+  if (run.journal) showJournal(current);
+
   for (const row of document.querySelectorAll(".row")) {
     row.setAttribute("aria-current", row.dataset.turn == current);
   }
   if (scroll) $("turn").scrollIntoView({ block: "center" });
+}
+
+function repeats(turn) {
+  const entry = run.journal?.find((e) => e.turn === turn && e.kind === "heard" && e.times > 1);
+  return entry ? ` (read ${entry.times} times)` : "";
 }
 
 function story() {
@@ -214,7 +275,7 @@ function story() {
     said.classList.toggle("muted", !data.thought);
     add(row, "span", { className: "keys", textContent: data.actions.map(describe).join(", ") });
     add(row, "span", { className: "result " + outcomeClass(data.outcome.kind),
-      textContent: data.outcome.text });
+      textContent: data.outcome.text + repeats(index + 1) });
   });
   const end = run.final_place ? `End of the run: ${run.final_place}` : "End of the run";
   add($("story"), "div", { className: "place", textContent: end });
@@ -260,6 +321,13 @@ $("summary").textContent = [
   run.reached ? "reached the lab" : `did not reach the lab${run.reason ? ": " + run.reason : ""}`,
   `${last} turns`, `${run.presses} button presses`, `goal: ${run.goal}`,
 ].join(" · ");
+if (run.journal) {
+  $("journal").hidden = false;
+  $("audience").textContent = "Doors seen and text read so far, new entries in blue. Battle text is left out. " +
+    (run.explore
+      ? "The model is told only when it reads something again, or gets a nudge."
+      : "For you only: the model was not told any of it, as --explore was off.");
+}
 if (last) {
   story();
   show(Number(location.hash.slice(1)) || 1);

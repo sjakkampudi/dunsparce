@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from PIL import Image
 from pydantic_ai import Agent, UsageLimits
@@ -81,6 +81,7 @@ class Result:
     view: View
     explore: bool = False
     nudges: int = 0  # how many were used
+    journal: list[dict[str, Any]] | None = None
 
 
 def in_lab(emulator: Emulator) -> bool:
@@ -106,7 +107,7 @@ async def play_to_lab(
     emulator.describe = describe_screen if view == "text" else None
     emulator.settle = settle
     emulator.play_out = play_out if view == "text" else None
-    emulator.journal = Journal() if explore else None
+    emulator.journal = Journal(remarks=explore) if view == "text" else None
     if emulator.journal:
         emulator.journal.look(emulator.pyboy)
     nudged = 0
@@ -139,6 +140,8 @@ async def play_to_lab(
                         break
                 elif Agent.is_call_tools_node(node):
                     messages.append(node.model_response)
+                    if emulator.journal:
+                        emulator.journal.turn += 1
                     log(describe(node.model_response, run.usage.requests))
                     if nudged < nudges and not node.model_response.tool_calls:
                         nudged += 1
@@ -159,12 +162,14 @@ async def play_to_lab(
             view,
             explore,
             nudged,
+            emulator.journal.entries if emulator.journal else None,
         )
 
 
 def nudge(emulator: Emulator) -> str:
     here = position(emulator).map_id
-    doors = emulator.journal.unopened(here) if emulator.journal else None
+    journal = emulator.journal
+    doors = journal.unopened(here) if journal and journal.remarks else None
     return " ".join(filter(None, [NUDGE, doors]))
 
 
@@ -192,6 +197,7 @@ def save_run(result: Result, folder: Path) -> None:
         "reached": result.reached,
         "reason": result.reason,
         "maps": result.maps,  # where the player was in each screen
+        "journal": result.journal,  # doors and text, by turn
     }
     (folder / "run.json").write_text(json.dumps(details, indent=2))
     first, *rest = [Image.open(io.BytesIO(png)) for png in result.screens]

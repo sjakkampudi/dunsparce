@@ -29,7 +29,7 @@ def play_as_agent(red):
     red.settle = settle
     red.play_out = play_out
     red.scene = lambda pyboy: position(pyboy).map_id
-    red.journal = Journal()
+    red.journal = Journal(remarks=True)
     red.journal.look(red.pyboy)
 
 
@@ -105,9 +105,25 @@ def test_questions_are_left_open_and_battles_run_to_the_next_choice(red):
     assert ">FIGHT" in screen_text(red.pyboy)
 
 
-def test_a_used_door_is_no_longer_suggested():
+def test_doors_used_from_either_side_are_no_longer_suggested():
     journal = Journal()
     journal.doors[1] = {(3, 3), (9, 9)}
-    journal.left(Position(1, 3, 4))
+    journal.doors[2] = {(5, 7), (5, 1)}
+    journal.travel(Position(1, 3, 4), Position(2, 5, 7))
     assert journal.unopened(1) == "Doors you have seen here but not used: x=9 y=9."
-    assert journal.unopened(2) is None
+    assert journal.unopened(2) == "Doors you have seen here but not used: x=5 y=1."
+    assert journal.unopened(3) is None
+
+
+def test_the_journal_is_kept_by_turn_and_can_stay_silent(outside):
+    journal = outside.journal = Journal()
+    walk(outside, ("left", 2))
+    for journal.turn in (1, 2):
+        assert len(press(outside, "up", "a")) == 2  # no remark
+    door = {"turn": 1, "kind": "door", "place": "Pallet Town", "x": 5, "y": 5}
+    assert door in journal.entries
+    heard = [e for e in journal.entries if e["kind"] == "heard"]
+    assert [(e["turn"], e["text"], e["times"]) for e in heard] == [
+        (1, "RED's house", 1),
+        (2, "RED's house", 2),
+    ]

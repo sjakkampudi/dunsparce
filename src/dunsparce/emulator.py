@@ -34,7 +34,7 @@ class Emulator:
         self.play_out: Callable[[Emulator], str] | None = None
         # The question on screen when `play_out` last stopped at a choice.
         self.question: list[str] | None = None
-        # Remembers what has been seen, to point out repeats. None: say nothing.
+        # Remembers what has been seen, to point out repeats and for the viewer.
         self.journal: Journal | None = None
 
     def __enter__(self):

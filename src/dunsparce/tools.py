@@ -78,8 +78,10 @@ async def press_buttons(
         emulator.press_and_load(button)
         opened = emulator.dialogue_open and not was_open
         said = follow(emulator)
-        if before and red_memory.position(emulator.pyboy).map_id != before.map_id:
-            emulator.journal.left(before)
+        if before:
+            after = red_memory.position(emulator.pyboy)
+            if after.map_id != before.map_id:
+                emulator.journal.travel(before, after)
         if (opened or said) and count < len(buttons):
             # The rest were chosen without knowing about this text.
             pressed = ", ".join(buttons[:count])

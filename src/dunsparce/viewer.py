@@ -187,6 +187,8 @@ def load(folder: Path) -> dict[str, Any]:
         # Runs from before run.json: the last map the model was shown settles it.
         "reached": details.get("reached", final == "Oak's lab"),
         "reason": details.get("reason", ""),
+        "explore": details.get("explore", False),
+        "journal": details.get("journal"),  # None: a screen run, or an older one
         "presses": sum(
             len(a["args"].get("buttons", []))
             for a in actions
@@ -213,7 +215,7 @@ def write_page(folder: Path) -> dict[str, Any]:
     """Write a run's page and return the run without its bulky parts."""
     run = load(folder)
     (folder / PAGE).write_text(render("run.html", run), encoding="utf-8")
-    summary = {k: v for k, v in run.items() if k not in ("turns", "screens")}
+    summary = {k: v for k, v in run.items() if k not in ("turns", "screens", "journal")}
     return summary | {"turns": len(run["turns"]), "page": f"{folder.name}/{PAGE}"}
 
 

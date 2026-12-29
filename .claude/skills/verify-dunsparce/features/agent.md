@@ -10,6 +10,7 @@ A model plays from the bedroom to Oak's lab using the tools.
 - `--explore` adds encouragement to the instructions, and points out repeated text and doors seen but not used. `--nudges N` asks the model to go on, up to N times, when it replies without acting. Both are off by default so that runs can be compared, and are recorded in `run.json`.
 - `goal` ends the run when the game's map is the lab, whatever the model says.
 - `limits` stop it at `--max-steps` or `--max-cost`.
+- `journal` records doors seen, doors used and text read, by turn, in `run.json`. The agent only hears about it with `--explore`.
 - `runs` rebuilds a page per run in `artifacts/agent/`, with an index.
 
 ## How to get to it (user POV)

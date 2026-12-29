@@ -56,6 +56,10 @@ def test_scripted_player_reaches_the_lab_using_only_the_tools(red, tmp_path):
     save_run(result, tmp_path / "run")
     assert (tmp_path / "run" / "replay.gif").stat().st_size > 0
     assert (tmp_path / "run" / "messages.json").stat().st_size > 0
+    # Kept even without --explore, and dated so the viewer can show it turn by turn.
+    journal = load(tmp_path / "run")["journal"]
+    assert any(e["kind"] == "used" and e["place"] == "Red's house 1F" for e in journal)
+    assert 0 < journal[-1]["turn"] <= len(lines)
 
 
 def test_claiming_success_does_not_count(emulator):

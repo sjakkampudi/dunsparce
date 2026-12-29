@@ -83,6 +83,9 @@ Two switches change how the model behaves, and are off by default so that runs c
 compared: `--explore` encourages curiosity and points out repeated text and unused doors,
 and `--nudges 3` asks it to go on, up to 3 times, when it stops playing.
 
+Text runs also save a journal of the doors seen and the text read, with or without
+`--explore`. The viewer shows it as it stood at each turn.
+
 Each run saves the conversation and a GIF to `artifacts/agent/`. To look through your runs,
 old ones included, turn by turn in a browser:
 
