@@ -60,8 +60,12 @@ def build_view_data(record: RunRecord) -> dict[str, Any]:
             "resumed": resumed_at.get(0, []),
         }
     ]
+    current_notes: dict | str | None = None
     for event in record.steps:
         n = int(event["step"])
+        step_info = event.get("info") or {}
+        if step_info.get("notes_updated"):
+            current_notes = step_info.get("notes")
         observation = {}
         for name, part in (event.get("observation") or {}).items():
             entry = {k: v for k, v in part.items() if k != "ref"}
@@ -83,6 +87,7 @@ def build_view_data(record: RunRecord) -> dict[str, Any]:
                 "milestones": milestones_at.get(n, []),
                 "errors": errors_at.get(n, []),
                 "resumed": resumed_at.get(n, []),
+                "notes": current_notes,
             }
         )
     m = record.manifest
@@ -210,8 +215,16 @@ function show(i) {
     }
     const read = (s.info || {}).resources_read || [];
     if (read.length) html += `<div class="label">Resources read</div><div>${read.map(esc).join(", ")}</div>`;
-    if ((s.info || {}).notes_updated) html += `<div class="label">Notes updated to</div><pre>${esc(s.info.notes)}</pre>`;
-    const info = Object.entries(s.info || {}).filter(([k]) => k !== "reasoning");
+    if (s.notes) {
+      const updated = (s.info || {}).notes_updated;
+      const changed = new Set((s.info || {}).notes_sections || []);
+      let body = typeof s.notes === "string" ? esc(s.notes)
+        : Object.entries(s.notes).map(([k, v]) => `${changed.has(k) ? "<b>" : ""}[${esc(k)}] ${esc(v || "(empty)")}${changed.has(k) ? "</b>" : ""}`).join(String.fromCharCode(10));
+      html += `<div class="label">Notes${updated ? " (updated this step)" : ""}${(s.info || {}).notes_nudged ? " (reminded to update)" : ""}</div><pre>${body}</pre>`;
+    } else if ((s.info || {}).notes_nudged) {
+      html += `<div class="label">Notes</div><div>(none yet; reminded to update)</div>`;
+    }
+    const info = Object.entries(s.info || {}).filter(([k]) => !["reasoning", "notes"].includes(k));
     if (s.info && s.info.reasoning) html += `<div class="label">Reasoning</div><pre>${esc(s.info.reasoning)}</pre>`;
     if (info.length) html += `<div class="label">Agent info</div><pre>${esc(JSON.stringify(Object.fromEntries(info), null, 2))}</pre>`;
   }

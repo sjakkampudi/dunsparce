@@ -40,6 +40,11 @@ from dunsparce.core.types import (
 
 READ_RESOURCE = "read_resource"
 UPDATE_NOTES = "update_notes"
+NOTE_SECTIONS = {  # section -> heading shown to the model every turn
+    "goal": "Long-term goal",
+    "plan": "Short-term plan",
+    "world": "What I know about the world",
+}
 IMAGE_STUB = "[screenshot from this turn omitted to save context]"
 TRANSIENT = (
     pai_errors.ModelRateLimitError,
@@ -64,7 +69,6 @@ class Turn:
 
 class LLMAgent:
     accepts = frozenset({"image", "text", "json"})
-    memory = "notes"  # recorded in the assistance block
 
     def __init__(
         self,
@@ -74,7 +78,8 @@ class LLMAgent:
         max_tokens: int = 8000,
         explain: bool = True,
         max_internal_calls: int = 3,
-        notes_max_chars: int = 2000,
+        notes_max_chars: int = 1000,
+        notes_nudge_turns: int = 0,
         api_retries: int = 2,
         retry_backoff_s: float = 2.0,
         stub: Mapping[str, Any] | None = None,
@@ -89,7 +94,16 @@ class LLMAgent:
         self.max_tokens = max_tokens
         self.explain = explain
         self.max_internal_calls = max_internal_calls
-        self.notes_max_chars = notes_max_chars
+        if notes_max_chars < 1 or notes_nudge_turns < 0:
+            raise ValueError("need notes_max_chars >= 1 and notes_nudge_turns >= 0")
+        self.notes_max_chars = notes_max_chars  # per section
+        self.notes_nudge_turns = notes_nudge_turns  # 0: never remind
+        self.memory: dict[str, Any] = {  # recorded in the assistance block
+            "type": "notes",
+            "sections": list(NOTE_SECTIONS),
+            "max_chars_per_section": notes_max_chars,
+            "nudge_turns": notes_nudge_turns,
+        }
         self.api_retries = api_retries
         self.retry_backoff_s = retry_backoff_s
         self.sleep: Callable[[float], None] = time.sleep
@@ -118,11 +132,13 @@ class LLMAgent:
         self.system_prompt = ""
         self.tools: list[ToolDefinition] = []
         self.action_names: set[str] = set()
-        self.notes = ""
+        self.notes: dict[str, str] = dict.fromkeys(NOTE_SECTIONS, "")
+        self.notes_updated_turn = 0
         self.turns: list[Turn] = []
         self.step = 0
         self.exchanges_path: Path | None = None
         self._decision_notes: dict[str, Any] = {}
+        self._nudged = False
 
     # -- lifecycle ------------------------------------------------------------------------------
 
@@ -141,7 +157,8 @@ class LLMAgent:
         self.action_names = {spec.name for spec in ctx.actions}
         self.tools = [_tool(spec) for spec in ctx.actions] + self._internal_tools(ctx.resources)
         self.system_prompt = self._system_prompt(ctx)
-        self.notes = ""
+        self.notes = dict.fromkeys(NOTE_SECTIONS, "")
+        self.notes_updated_turn = 0
         self.turns = []
         self.step = 0
         self.exchanges_path = ctx.workdir / "exchanges.jsonl"
@@ -155,10 +172,11 @@ class LLMAgent:
 
     def load(self, state: bytes) -> None:
         data = json.loads(state)
-        if data.get("version") != 1:
+        if data.get("version") != 2:
             raise AgentError(f"unknown LLM agent state version {data.get('version')!r}")
         self.step = data["step"]
-        self.notes = data["notes"]
+        self.notes = dict.fromkeys(NOTE_SECTIONS, "") | data["notes"]
+        self.notes_updated_turn = data["notes_updated_turn"]
         self.identity.update(data.get("identity", {}))
         if self._stub_position is not None and data.get("stub_position") is not None:
             self._stub_position["next"] = data["stub_position"]
@@ -181,9 +199,10 @@ class LLMAgent:
     def _serialize(self) -> bytes:
         return json.dumps(
             {
-                "version": 1,
+                "version": 2,
                 "step": self.step,
                 "notes": self.notes,
+                "notes_updated_turn": self.notes_updated_turn,
                 "identity": {k: v for k, v in self.identity.items() if k == "reported_model"},
                 "stub_position": None
                 if self._stub_position is None
@@ -228,9 +247,19 @@ class LLMAgent:
                 "on the screen and what you are trying to do."
             )
         parts.append(
-            f"You have a notes scratchpad (at most {self.notes_max_chars} characters), shown to "
-            f"you every turn. Use {UPDATE_NOTES} to replace it with what you want to remember: "
-            "where you are, what you tried, what to do next."
+            "You keep notes in three sections, shown to you every turn. Older turns drop out of "
+            "your view, so the notes are your only lasting memory. Use "
+            f"{UPDATE_NOTES} to replace one or more sections (at most {self.notes_max_chars} "
+            "characters each); sections you leave out are kept.\n"
+            "- goal: your long-term goal and the milestones on the way to it. Update it when "
+            "you reach a milestone or learn what has to happen next.\n"
+            "- plan: what you are doing now and your next few steps. Update it when you start "
+            "something new, finish it, or an approach has failed twice; write down what failed "
+            "so you do not repeat it.\n"
+            "- world: lasting facts about places: where exits, paths, obstacles and people are, "
+            "and where you have already been. Update it when you enter a new area or learn "
+            "something about one.\n"
+            "On your first turn, write a goal and a plan."
         )
         catalog: ResourceCatalog = ctx.resources
         for resource in catalog.pinned:
@@ -246,11 +275,16 @@ class LLMAgent:
         tools = [
             ToolDefinition(
                 name=UPDATE_NOTES,
-                description="Replace your notes scratchpad. Does not act in the game.",
+                description=(
+                    "Replace one or more sections of your notes; sections you leave out are "
+                    "kept. Does not act in the game."
+                ),
                 parameters_json_schema={
                     "type": "object",
-                    "properties": {"text": {"type": "string"}},
-                    "required": ["text"],
+                    "properties": {
+                        name: {"type": "string", "description": heading}
+                        for name, heading in NOTE_SECTIONS.items()
+                    },
                     "additionalProperties": False,
                 },
             )
@@ -284,6 +318,8 @@ class LLMAgent:
         usage = _UsageSum()
         info: dict[str, Any] = {"internal_calls": [], "resources_read": [], "notes_updated": False}
         self._decision_notes = info  # _request adds provider warnings here
+        if self._nudged:
+            info["notes_nudged"] = True
         internal_left = self.max_internal_calls
         reasked = False
         thoughts: list[str] = []
@@ -389,7 +425,16 @@ class LLMAgent:
         content: list[m.UserContent] = [f"Turn {self.step}."]
         if obs.last_action_error and not parts:
             content.append(f"Your last action was rejected: {obs.last_action_error}")
-        content.append(f"Your notes:\n{self.notes or '(empty)'}")
+        content.append(self._render_notes())
+        self._nudged = bool(
+            self.notes_nudge_turns and self.step - self.notes_updated_turn >= self.notes_nudge_turns
+        )
+        if self._nudged:
+            content.append(
+                f"You have not updated your notes for {self.step - self.notes_updated_turn} "
+                "turns. If your goal or plan has changed, an approach has failed, or you have "
+                f"learned something about this area, call {UPDATE_NOTES} now."
+            )
         for name, part in obs.parts.items():
             if part.kind == "image":
                 content.append(f"{name}:")
@@ -400,6 +445,38 @@ class LLMAgent:
                 content.append(f"{name}:\n{json.dumps(part.data, sort_keys=True)}")
         parts.append(m.UserPromptPart(content=content))
         return m.ModelRequest(parts=parts)
+
+    def _render_notes(self) -> str:
+        when = (
+            f"last updated on turn {self.notes_updated_turn}"
+            if self.notes_updated_turn
+            else "never updated"
+        )
+        lines = [f"Your notes ({when}):"]
+        for name, heading in NOTE_SECTIONS.items():
+            lines.append(f"[{name}] {heading}: {self.notes[name] or '(empty)'}")
+        return "\n".join(lines)
+
+    def _update_notes(self, args: Mapping[str, Any], info: dict[str, Any]) -> str:
+        unknown = sorted(set(args) - set(NOTE_SECTIONS))
+        given = {k: str(v) for k, v in args.items() if k in NOTE_SECTIONS and v is not None}
+        if not given:
+            return f"Nothing updated: give at least one of {', '.join(NOTE_SECTIONS)}." + (
+                f" Unknown sections: {', '.join(unknown)}." if unknown else ""
+            )
+        cut = [k for k, v in given.items() if len(v) > self.notes_max_chars]
+        for name, text in given.items():
+            self.notes[name] = text[: self.notes_max_chars]
+        self.notes_updated_turn = self.step
+        info["notes_updated"] = True
+        info["notes_sections"] = sorted(set(info.get("notes_sections", [])) | set(given))
+        info["notes"] = dict(self.notes)
+        message = f"Updated: {', '.join(sorted(given))}."
+        if cut:
+            message += f" Cut to {self.notes_max_chars} characters: {', '.join(cut)}."
+        if unknown:
+            message += f" Ignored unknown sections: {', '.join(unknown)}."
+        return message
 
     def _run_internal(self, call: m.ToolCallPart, info: dict[str, Any]) -> m.ToolReturnPart:
         args = _args(call)
@@ -414,15 +491,7 @@ class LLMAgent:
                 content = resource.body
                 info["resources_read"].append(resource.id)
         elif call.tool_name == UPDATE_NOTES:
-            text = str(args.get("text", ""))
-            self.notes = text[: self.notes_max_chars]
-            info["notes_updated"] = True
-            info["notes"] = self.notes
-            content = "Notes updated." + (
-                f" Cut to {self.notes_max_chars} characters."
-                if len(text) > self.notes_max_chars
-                else ""
-            )
+            content = self._update_notes(args, info)
         else:
             content = "Not run: only one action is taken per turn, and it must come alone."
         info["internal_calls"].append(record)

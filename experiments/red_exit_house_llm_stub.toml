@@ -37,7 +37,7 @@ args = { id = "gen1/overworld" }
 [[agent.stub.script]]
 thought = "Stairs are used by walking onto them. I will note the plan."
 tool = "update_notes"
-args = { text = "Plan: stairs at the top right of the bedroom, then the exit mat downstairs." }
+args = { goal = "Leave the house.", plan = "Stairs at the top right of the bedroom, then the exit mat downstairs.", world = "Bedroom: stairs top right." }
 
 [[agent.stub.script]]
 thought = "The stairs are at the top right. I will step right and walk up."

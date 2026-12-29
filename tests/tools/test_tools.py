@@ -278,3 +278,32 @@ def test_run_from_refuses_a_changed_start_state(
 def test_run_needs_an_experiment_or_from(workdir: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["run"]) == 2
     assert "give an experiment file, or --from" in capsys.readouterr().err
+
+
+def test_view_carries_notes_forward(workdir: Path) -> None:
+    assert main(["run", "experiments/fake_llm_stub.toml"]) == 0
+    (run,) = (workdir / "runs").iterdir()
+    assert main(["view", str(run), "--no-open"]) == 0
+    steps = view_data(run)["steps"]
+    assert steps[1]["notes"] is None  # before the first update
+    assert steps[2]["notes"]["goal"] == "Press A ten times."
+
+
+def test_view_script_is_valid_javascript(workdir: Path, tmp_path: Path) -> None:
+    import shutil as sh
+    import subprocess
+
+    node = sh.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    assert main(["run", "experiments/fake_llm_stub.toml"]) == 0
+    (run,) = (workdir / "runs").iterdir()
+    assert main(["view", str(run), "--no-open"]) == 0
+    html = (run / "view.html").read_text()
+    script = html[html.rindex("<script>") + len("<script>") : html.rindex("</script>")]
+    path = tmp_path / "view.js"
+    path.write_text(script)
+    result = subprocess.run(
+        [node, "--check", str(path)], check=False, capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr

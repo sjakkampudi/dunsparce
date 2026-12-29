@@ -35,7 +35,7 @@ args = { buttons = ["A", "A", "A", "A", "A"] }
 [[agent.stub.script]]
 thought = "The counter shows 5. I will note my progress."
 tool = "update_notes"
-args = { text = "Counter at 5 after one action. Five more A presses to win." }
+args = { goal = "Press A ten times.", plan = "Counter at 5 after one action. Press A five more times." }
 
 [[agent.stub.script]]
 thought = "Five more presses of A."

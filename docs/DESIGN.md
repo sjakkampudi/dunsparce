@@ -881,6 +881,20 @@ Small refinements to the sketches above, each with the reason. None changes a bo
   the title screen's OPTION menu, as any player may. It shortens the text and animations the
   agent waits through. The route checks `wOptions` (0xD355) before going on. The state's
   hash changed, so `run --from` refuses runs recorded from the old state.
+- **Notes in three sections (after M7).** In 200 settled Brock steps the agent updated its
+  one free-text scratchpad zero times and got lost on Route 1 repeating the same moves. The
+  notes are now `goal` (long-term goal and milestones), `plan` (what it is doing and the next
+  few steps, including what failed) and `world` (lasting facts about places). `update_notes`
+  replaces only the sections it is given. The system prompt says when to update each.
+  `agent.notes_nudge_turns` (0 = off) adds a reminder to the turn message after that many
+  turns without an update. The notes and any reminder are part of each turn's message, so
+  every kept turn carries a copy: Brock run 3 showed this doubles input tokens (open problem
+  1 in `docs/reports/2026-12-29-first-brock-attempts.md`). `agent.notes_max_chars` is per
+  section. All of it is configuration, so `runs --diff`
+  shows it, and `assistance.memory` describes it. The viewer shows each step's notes as they
+  stood then. Rejected for now: telling the agent whether its last action changed the screen
+  (perception done for it), and an attempt log keyed by screen hash (screens rarely repeat
+  exactly outdoors).
 - Ruff excludes Markdown (M0): current ruff formats Python inside Markdown code blocks and
   would rewrite these sketches.
 

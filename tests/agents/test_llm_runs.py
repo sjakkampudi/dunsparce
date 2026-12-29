@@ -34,7 +34,8 @@ def test_stub_run_records_thoughts_resources_and_usage(workdir: Path) -> None:
     assert m["stop_reason"] == "success"
     assert m["agent"] == {"type": "llm", "model": "stub", "provider": "stub"}
     assert [r["id"] for r in m["resources"]] == ["counter/rules"]
-    assert m["assistance"]["memory"] == "notes"
+    assert m["assistance"]["memory"]["type"] == "notes"
+    assert m["assistance"]["memory"]["sections"] == ["goal", "plan", "world"]
     assert m["assistance"]["resources"][0]["selection"] == "catalog"
     assert m["totals"]["requests"] == 4 and Decimal(m["totals"]["cost_usd"]) == Decimal("0.0008")
     first, second = record.steps

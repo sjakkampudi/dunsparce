@@ -160,7 +160,7 @@ def test_explain_false_drops_the_request_for_a_thought(tmp_path: Path) -> None:
 def test_internal_tools_then_action(tmp_path: Path) -> None:
     script = Scripted(
         respond(m.TextPart(content="Reading."), call("read_resource", {"id": "extra/doc"})),
-        respond(call("update_notes", {"text": "remember the stairs"}, 2)),
+        respond(call("update_notes", {"plan": "remember the stairs"}, 2)),
         respond(m.TextPart(content="Now acting."), call("press_buttons", {"buttons": ["UP"]}, 3)),
         respond(call("press_buttons", {"buttons": ["DOWN"]}, 4)),
     )
@@ -218,7 +218,7 @@ def test_unknown_tool_is_reasked_then_accepted(tmp_path: Path) -> None:
 
 
 def test_too_many_internal_calls_forces_a_choice(tmp_path: Path) -> None:
-    script = Scripted(respond(call("update_notes", {"text": "x"})))
+    script = Scripted(respond(call("update_notes", {"plan": "x"})))
     decision = make_agent(tmp_path, script, max_internal_calls=2).act(obs(0))
     assert len(script.requests) == 4  # two internal calls, one re-ask, then give up
     assert decision.info["malformed"].startswith("too many reference and notes calls")
@@ -387,7 +387,7 @@ def test_prefix_is_stable_between_screenshot_cuts(tmp_path: Path) -> None:
 
 
 def test_exchanges_are_logged_without_image_bytes(tmp_path: Path) -> None:
-    script = Scripted(respond(call("update_notes", {"text": "n"})), respond(PRESS_A, tokens=(5, 1)))
+    script = Scripted(respond(call("update_notes", {"plan": "n"})), respond(PRESS_A, tokens=(5, 1)))
     make_agent(tmp_path, script).act(obs(0))
     lines = (tmp_path / "exchanges.jsonl").read_text().splitlines()
     assert len(lines) == 2  # one entry per model request
@@ -453,7 +453,7 @@ def test_saved_agent_sends_the_same_next_request(tmp_path: Path) -> None:
     """Restore a saved agent into a fresh one: its next request is the one the original
     would have sent, notes, history, pending tool results and screenshot stubs included."""
     responses = [
-        respond(call("update_notes", {"text": "stairs top right"})),
+        respond(call("update_notes", {"world": "stairs top right"})),
         respond(m.TextPart(content="up"), call("press_buttons", {"buttons": ["UP"]}, 2)),
         respond(call("press_buttons", {"buttons": ["A"]}, 3)),
     ]
@@ -466,7 +466,7 @@ def test_saved_agent_sends_the_same_next_request(tmp_path: Path) -> None:
     copy_script = Scripted(respond(PRESS_A))
     copy = make_agent(tmp_path / "b", copy_script, history_turns=3, image_turns=1)
     copy.load(saved)
-    assert copy.notes == "stairs top right" and copy.step == 4
+    assert copy.notes["world"] == "stairs top right" and copy.step == 4
 
     original.act(obs(4))
     copy.act(obs(4))
@@ -501,3 +501,81 @@ def test_stub_position_is_saved(tmp_path: Path) -> None:
     second.setup(ctx)
     second.load(first.save())
     assert second.act(obs(2)).thought == "three"
+
+
+# -- notes ---------------------------------------------------------------------------------------
+
+
+def test_notes_sections_update_independently(tmp_path: Path) -> None:
+    script = Scripted(
+        respond(call("update_notes", {"goal": "reach Pewter", "plan": "go north"})),
+        respond(PRESS_A),
+        respond(call("update_notes", {"plan": "find the gap by the sign"}, 2)),
+        respond(PRESS_A),
+    )
+    agent = make_agent(tmp_path, script)
+    first = agent.act(obs(0))
+    assert first.info["notes_sections"] == ["goal", "plan"]
+    second = agent.act(obs(1))
+    assert second.info["notes_sections"] == ["plan"]
+    assert agent.notes == {"goal": "reach Pewter", "plan": "find the gap by the sign", "world": ""}
+    agent.act(obs(2))
+    shown = texts(script.requests[-1][-1])
+    assert "[goal] Long-term goal: reach Pewter" in shown
+    assert "[plan] Short-term plan: find the gap by the sign" in shown
+    assert "[world] What I know about the world: (empty)" in shown
+    assert "last updated on turn 2" in shown
+
+
+def test_notes_update_needs_a_section_and_is_cut(tmp_path: Path) -> None:
+    script = Scripted(
+        respond(call("update_notes", {"diary": "x"})),
+        respond(call("update_notes", {"world": "y" * 50}, 2)),
+        respond(PRESS_A),
+    )
+    agent = make_agent(tmp_path, script, notes_max_chars=10)
+    decision = agent.act(obs(0))
+    results = [
+        p.content
+        for r in script.requests[1:]
+        for p in r[-1].parts
+        if isinstance(p, m.ToolReturnPart)
+    ]
+    assert results[0].startswith("Nothing updated") and "diary" in results[0]
+    assert "Cut to 10 characters: world" in results[1]
+    assert agent.notes["world"] == "y" * 10
+    assert decision.info["notes_sections"] == ["world"]
+
+
+def test_nudge_after_configured_turns_without_an_update(tmp_path: Path) -> None:
+    script = Scripted(respond(PRESS_A))
+    agent = make_agent(tmp_path, script, notes_nudge_turns=3)
+    nudged = []
+    for step in range(5):
+        nudged.append(agent.act(obs(step)).info.get("notes_nudged", False))
+    assert nudged == [False, False, True, True, True]
+    assert "You have not updated your notes for 3 turns" in texts(script.requests[2][-1])
+    assert agent.memory == {
+        "type": "notes",
+        "sections": ["goal", "plan", "world"],
+        "max_chars_per_section": 1000,
+        "nudge_turns": 3,
+    }
+
+
+def test_no_nudge_by_default_and_an_update_resets_it(tmp_path: Path) -> None:
+    quiet = make_agent(tmp_path / "q", Scripted(respond(PRESS_A)))
+    assert not any(quiet.act(obs(i)).info.get("notes_nudged") for i in range(12))
+
+    script = Scripted(
+        respond(PRESS_A),
+        respond(PRESS_A),
+        respond(call("update_notes", {"plan": "p"})),
+        respond(PRESS_A),
+    )
+    agent = make_agent(tmp_path / "n", script, notes_nudge_turns=2)
+    flags = [agent.act(obs(i)).info.get("notes_nudged", False) for i in range(5)]
+    # Turns 2 and 3 are nudged; turn 3 updates the notes, so turn 4 is not, and turn 5,
+    # two turns after the update, is again.
+    assert flags == [False, True, True, False, True]
+    assert agent.notes_updated_turn == 3
