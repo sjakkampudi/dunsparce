@@ -970,6 +970,20 @@ Small refinements to the sketches above, each with the reason. None changes a bo
   each step's `presses` and `stopped_early`. Checkpoints store it, so the first turn after a
   resume tells the model the same thing an uninterrupted run would. With both switches off
   frame timing is unchanged; the report run 4 (200 steps) still replays verified.
+- **Position as text (N3).** Observation adapter `nav` (`observations/nav.py`) adds a
+  `privileged` json part, the game's `NavState` in compact form (each cell
+  `[x, y, kind, left, top, right, bottom]`). It requires the `navigation` capability, which
+  assembly grants a game that offers `nav`; otherwise it fails naming the game. The LLM agent
+  never prints a part whose source is `nav`. `agent.navigation` is a table of switches
+  (`position`, `map`, `move_to`, map size and routing costs; `agents/navigation.py`); any of
+  them on makes the agent declare `requires_parts = {"nav": ...}`, which assembly checks,
+  like the new `requires_actions`. `position = true` adds `Your position: Area 0, x=12,
+  y=12, facing down.` to each turn and a paragraph to the system prompt (x grows right, y
+  grows down, area numbers are arbitrary labels). With the switches off, requests are byte
+  for byte the same as before, with or without the `nav` part (a test compares them,
+  timestamps aside). The switches go to `assistance.navigation`, present only when one is
+  on. The agent records the navigation text it showed in each step's `info.navigation`; the
+  viewer shows it, and summarises the `nav` part instead of printing its cells.
 - Ruff excludes Markdown (M0): current ruff formats Python inside Markdown code blocks and
   would rewrite these sketches.
 

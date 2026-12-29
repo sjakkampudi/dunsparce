@@ -209,9 +209,15 @@ function show(i) {
       for (const [name, p] of seen) {
         html += `<div>${esc(name)} <span style="color:var(--muted)">(${esc(p.kind)}, ${esc(p.visibility)})</span></div>`;
         if (p.image && images[p.image]) html += `<img alt="${esc(name)}" src="${images[p.image]}">`;
+        else if (p.source === "nav" && p.data) html += `<pre>${esc(navSummary(p.data))}</pre>`;
         else if (p.data !== undefined) html += `<pre>${esc(typeof p.data === "string" ? p.data : JSON.stringify(p.data, null, 2))}</pre>`;
       }
       html += `</div>`;
+    }
+    const shown = (s.info || {}).navigation;
+    if (shown) {
+      html += `<div class="label">Navigation shown to the model</div>`;
+      for (const [k, v] of Object.entries(shown)) html += `<div style="color:var(--muted)">${esc(k)}</div><pre>${esc(typeof v === "string" ? v : JSON.stringify(v, null, 2))}</pre>`;
     }
     const read = (s.info || {}).resources_read || [];
     if (read.length) html += `<div class="label">Resources read</div><div>${read.map(esc).join(", ")}</div>`;
@@ -224,7 +230,7 @@ function show(i) {
     } else if ((s.info || {}).notes_nudged) {
       html += `<div class="label">Notes</div><div>(none yet; reminded to update)</div>`;
     }
-    const info = Object.entries(s.info || {}).filter(([k]) => !["reasoning", "notes"].includes(k));
+    const info = Object.entries(s.info || {}).filter(([k]) => !["reasoning", "notes", "navigation"].includes(k));
     if (s.info && s.info.reasoning) html += `<div class="label">Reasoning</div><pre>${esc(s.info.reasoning)}</pre>`;
     if (info.length) html += `<div class="label">Agent info</div><pre>${esc(JSON.stringify(Object.fromEntries(info), null, 2))}</pre>`;
   }
@@ -233,6 +239,9 @@ function show(i) {
   (s.resumed || []).forEach(r => html += `<div class="label">Operator</div><div>↻ ${esc(r)} here</div>`);
   if (index === steps.length - 1 && index > 0) html += `<div class="label">Outcome</div><div>${esc(run.stop_reason)}</div>`;
   $("detail").innerHTML = html;
+}
+function navSummary(d) {
+  return `area ${d.area}, x=${d.x}, y=${d.y}, facing [${d.facing}], ${d.free ? "free to walk" : "not free"}, ${(d.cells || []).length} visible cells`;
 }
 function stop() { clearInterval(timer); timer = null; $("play").textContent = "Play"; }
 function play() {

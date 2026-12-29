@@ -21,6 +21,7 @@ REGISTRY: dict[str, dict[str, str]] = {
     },
     "observation": {
         "screen": "dunsparce.observations.screen:ScreenObservation",
+        "nav": "dunsparce.observations.nav:NavObservation",
     },
     "actions": {
         "controller": "dunsparce.actions.controller:ControllerActions",

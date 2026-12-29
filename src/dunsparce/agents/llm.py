@@ -27,6 +27,8 @@ from pydantic_ai import models
 from pydantic_ai.direct import model_request_sync
 from pydantic_ai.tools import ToolDefinition
 
+from dunsparce.agents import navigation as navaid
+from dunsparce.core.navigation import NavState, position_line
 from dunsparce.core.resources import ResourceCatalog
 from dunsparce.core.types import (
     Action,
@@ -99,6 +101,7 @@ class LLMAgent:
         api_retries: int = 2,
         retry_backoff_s: float = 2.0,
         stub: Mapping[str, Any] | None = None,
+        navigation: Mapping[str, Any] | None = None,
     ) -> None:
         if history_turns < 1 or image_turns < 1 or max_internal_calls < 0:
             raise ValueError("need history_turns >= 1, image_turns >= 1, max_internal_calls >= 0")
@@ -129,6 +132,14 @@ class LLMAgent:
             }
             if notes
             else {"type": "none", "ignored_options": ["notes_nudge_turns", "notes_sections"]}
+        )
+        self.nav_options = navaid.parse_options(navigation)
+        # Checked at assembly: the navigation aids read the privileged `nav` part.
+        self.requires_parts: dict[str, str] = (
+            {"nav": "agent.navigation"} if self.nav_options.any else {}
+        )
+        self.navigation: dict[str, Any] | None = (  # recorded in the assistance block
+            self.nav_options.assistance() if self.nav_options.any else None
         )
         self.api_retries = api_retries
         self.retry_backoff_s = retry_backoff_s
@@ -165,6 +176,7 @@ class LLMAgent:
         self.exchanges_path: Path | None = None
         self._decision_notes: dict[str, Any] = {}
         self._nudged = False
+        self._shown_navigation: dict[str, Any] = {}  # navigation text in this turn's message
 
     # -- lifecycle ------------------------------------------------------------------------------
 
@@ -274,6 +286,8 @@ class LLMAgent:
             )
         if self.notes_enabled:
             parts.append(self._notes_instructions())
+        if self.nav_options.position:
+            parts.append(navaid.POSITION_INSTRUCTIONS)
         catalog: ResourceCatalog = ctx.resources
         for resource in catalog.pinned:
             parts.append(f"## Reference: {resource.title} ({resource.id})\n\n{resource.body}")
@@ -347,6 +361,8 @@ class LLMAgent:
         self._decision_notes = info  # _request adds provider warnings here
         if self._nudged:
             info["notes_nudged"] = True
+        if self._shown_navigation:
+            info["navigation"] = dict(self._shown_navigation)
         internal_left = self.max_internal_calls
         reasked = False
         thoughts: list[str] = []
@@ -466,7 +482,14 @@ class LLMAgent:
                 "turns. If your goal or plan has changed, an approach has failed, or you have "
                 f"learned something about this area, call {UPDATE_NOTES} now."
             )
+        nav = _nav_state(obs)
+        self._shown_navigation = {}
+        if nav is not None and self.nav_options.position:
+            self._shown_navigation["position"] = position_line(nav)
+            content.append(f"Your position: {position_line(nav)}")
         for name, part in obs.parts.items():
+            if part.source == "nav":
+                continue  # privileged; used by the navigation aids, never shown raw
             if part.kind == "image":
                 content.append(f"{name}:")
                 content.append(m.BinaryContent(data=part.data, media_type="image/png"))
@@ -728,6 +751,13 @@ def _response_price(response: m.ModelResponse) -> Decimal | None:
         return Decimal(str(response.cost().total_price))
     except (LookupError, ValueError, AttributeError):
         return None
+
+
+def _nav_state(obs: Observation) -> NavState | None:
+    for part in obs.parts.values():
+        if part.source == "nav" and part.data is not None:
+            return NavState.from_json(part.data)
+    return None
 
 
 def _tool(spec: ActionSpec) -> ToolDefinition:

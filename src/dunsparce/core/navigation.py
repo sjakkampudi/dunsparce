@@ -43,6 +43,42 @@ class NavState:
     def position(self) -> tuple[Hashable, int, int]:
         return (self.area, self.x, self.y)
 
+    def to_json(self) -> dict[str, Any]:
+        """Compact: each cell is [x, y, kind, left, top, right, bottom]."""
+        return {
+            "area": self.area,
+            "x": self.x,
+            "y": self.y,
+            "facing": list(self.facing),
+            "free": self.free,
+            "cells": [[c.x, c.y, c.kind, *c.rect] for c in self.cells],
+            "moves": {button: list(d) for button, d in self.moves.items()},
+        }
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> NavState:
+        return cls(
+            area=data["area"],
+            x=data["x"],
+            y=data["y"],
+            facing=(data["facing"][0], data["facing"][1]),
+            free=data["free"],
+            cells=tuple(NavCell(c[0], c[1], c[2], (c[3], c[4], c[5], c[6])) for c in data["cells"]),
+            moves={button: (d[0], d[1]) for button, d in data["moves"].items()},
+        )
+
+
+# The capability a game offering the contract provides, for observation adapters' `requires`.
+CAPABILITY = "navigation"
+FACING_WORDS = {(0, -1): "up", (0, 1): "down", (-1, 0): "left", (1, 0): "right"}
+
+
+def position_line(state: NavState) -> str:
+    facing = FACING_WORDS.get(tuple(state.facing))
+    return f"Area {state.area}, x={state.x}, y={state.y}" + (
+        f", facing {facing}." if facing else "."
+    )
+
 
 @runtime_checkable
 class Navigable(Protocol):

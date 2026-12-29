@@ -9,7 +9,11 @@ Written 29 Dec 2026 for an implementing agent. It follows `docs/reports/2026-12-
   `uv run dunsparce run experiments/red_viridian_llm_stub.toml --window --set actions.stop_on_blocked=true --set actions.report_presses=true`
   (step 1 stops at the fence after one press). Paid batch: `--label nav-closed-loop` with the
   same two `--set`s on `experiments/red_viridian_haiku.toml`.
-- N3 to N7: not started.
+- N3: built and committed; the operator's human check is pending. Human check: the stub run
+  with `--set 'observation.parts=["screen","nav"]' --set agent.navigation.position=true`,
+  then `uv run dunsparce view runs/<id>`. Paid batch: `--label nav-position` (N2's `--set`s
+  plus these two).
+- N4 to N7: not started.
 
 ## Goal
 

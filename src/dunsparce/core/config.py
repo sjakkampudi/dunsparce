@@ -22,7 +22,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from dunsparce.core.environment import Environment
-from dunsparce.core.navigation import nav_reader
+from dunsparce.core.navigation import CAPABILITY, nav_reader
 from dunsparce.core.protocols import ActionAdapter, Agent, Emulator, Game, ObservationAdapter
 from dunsparce.core.registry import UnknownComponent, resolve
 from dunsparce.core.resources import ResourceCatalog, ResourceError, discover, select
@@ -265,6 +265,11 @@ class Assembly:
                     for r in self.resources.records()
                 ],
                 "memory": getattr(self.agent, "memory", None),
+                **(
+                    {"navigation": self.agent.navigation}
+                    if getattr(self.agent, "navigation", None) is not None
+                    else {}
+                ),
                 "save_state_access": False,
                 "progress_feedback": False,
             },
@@ -367,15 +372,35 @@ def assemble(
                 f"platform mismatch: game {game.id!r} runs on {game.platform!r}, "
                 f"emulator {emulator.name!r} is {emulator.platform!r}"
             )
+        game_provides = {f"game:{game.id}"} | ({CAPABILITY} if nav_reader(game) else set())
         for observer in observers:
-            available = set(emulator.capabilities) | {f"game:{game.id}"}
+            available = set(emulator.capabilities) | game_provides
             missing = set(observer.requires) - available
+            if CAPABILITY in missing:
+                problems.append(
+                    f"observation {observer.id!r} needs the {CAPABILITY} capability, which "
+                    f"game {game.id!r} does not offer"
+                )
+                missing.discard(CAPABILITY)
             if missing:
                 problems.append(
                     f"observation {observer.id!r} needs {sorted(missing)}, which emulator "
                     f"{emulator.name!r} does not provide"
                 )
     if agent is not None:
+        offered = {name for observer in observers for name in observer.parts}
+        for part, why in dict(getattr(agent, "requires_parts", {}) or {}).items():
+            if part not in offered:
+                problems.append(
+                    f"{why} needs observation part {part!r}: add it to observation.parts"
+                )
+        if actions is not None:
+            names = {spec.name for spec in actions.specs()}
+            for action, why in dict(getattr(agent, "requires_actions", {}) or {}).items():
+                if action not in names:
+                    problems.append(
+                        f"{why} needs the {action!r} action, which the actions do not offer"
+                    )
         for observer in observers:
             for name, spec in observer.parts.items():
                 if spec.kind not in agent.accepts:

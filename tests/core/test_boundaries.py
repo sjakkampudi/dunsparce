@@ -45,7 +45,13 @@ def test_core_imports_no_components() -> None:
 SRC = CORE.parent
 GAME_SPECIFIC = SRC / "games" / "pokemon_red"
 # Generic navigation code, which must work for any game offering the contract.
-GENERIC_NAVIGATION = [SRC / "core" / "navigation.py", SRC / "actions" / "controller.py"]
+GENERIC_NAVIGATION = [
+    SRC / "core" / "navigation.py",
+    SRC / "actions" / "controller.py",
+    SRC / "observations" / "nav.py",
+    SRC / "agents" / "navigation.py",
+    SRC / "agents" / "llm.py",
+]
 # Words that would tie generic code to one game (prompt text included).
 GAME_WORDS = ("pokemon", "pokémon", "tileset", "map id", "map_id", "16 pixels", "10x9")
 # Fake machines and homebrew ROMs define their own memory; they are not game addresses.
