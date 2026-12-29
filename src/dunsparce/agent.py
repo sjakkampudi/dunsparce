@@ -24,10 +24,11 @@ from pydantic_ai.usage import RunUsage
 
 from dunsparce import red_memory
 from dunsparce.emulator import Emulator
-from dunsparce.red_text import settle
+from dunsparce.journal import Journal
+from dunsparce.red_text import play_out, settle
 from dunsparce.red_view import describe_screen, map_name
 from dunsparce.starter import OAKS_LAB, position
-from dunsparce.tools import emulator_tools, red_text_tools
+from dunsparce.tools import emulator_tools
 from dunsparce.tools import view as tool_view
 from dunsparce.viewer import FRAME_MS
 
@@ -49,7 +50,19 @@ N person, P Pokémon, O object, S sign. Face any of these four and press A.
 Each character is one step. Up is towards the top, and x grows right, y grows down.
 Step onto a D to use it. If you are standing on one and still here, it is an exit in the
 edge of the room: walk into that edge.
-More of the area appears as you move. Take a screenshot only if the text is unclear."""
+More of the area appears as you move. Take a screenshot only if the text is unclear.
+Dialogue, battle messages and scripted scenes play by themselves, and you get everything
+that was said. You are only asked when there is something to decide, so never press A or B
+just to get through text. In a battle, choose the menu item you want."""
+
+EXPLORE = """
+Be curious, and have fun! If something fails twice, stop repeating it: the game is telling
+you that you need something else first. Talk to people, read signs and go into buildings
+you haven't visited. Prefer what you haven't seen yet."""
+
+NUDGE = """\
+Nobody is here to answer or help, so the run only continues if you act. What you tried did
+not work, so try something different that you have not done yet."""
 
 GOAL = """\
 You are in your bedroom at the start of a new game. Get inside Professor Oak's lab."""
@@ -64,6 +77,8 @@ class Result:
     screens: list[bytes] = field(repr=False)
     maps: list[str] = field(repr=False)
     view: View
+    explore: bool = False
+    nudges: int = 0  # how many were used
 
 
 def in_lab(emulator: Emulator) -> bool:
@@ -77,20 +92,30 @@ async def play_to_lab(
     view: View = "text",
     max_steps: int = 100,
     max_cost: Decimal = Decimal(1),
+    explore: bool = False,
+    nudges: int = 0,
     log: Callable[[str], None] = print,
 ) -> Result:
     """Run the agent until the game's memory says it is in the lab. The model's own claim
-    of success is ignored. The "text" view is built from game memory; "screen" is pixels."""
+    of success is ignored. The "text" view is built from game memory; "screen" is pixels.
+
+    `explore` encourages curiosity and points out repeats. `nudges` is how many times to
+    ask the model to go on when it replies without acting, which otherwise ends the run."""
     emulator.describe = describe_screen if view == "text" else None
     emulator.settle = settle
+    emulator.play_out = play_out if view == "text" else None
+    emulator.journal = Journal() if explore else None
+    if emulator.journal:
+        emulator.journal.look(emulator.pyboy)
+    nudged = 0
     emulator.scene = lambda pyboy: red_memory.position(pyboy).map_id
     agent = Agent(
         model,
         deps_type=Emulator,
-        instructions=INSTRUCTIONS + (TEXT_VIEW if view == "text" else ""),
-        toolsets=[emulator_tools, red_text_tools]
-        if view == "text"
-        else [emulator_tools],
+        instructions=INSTRUCTIONS
+        + (TEXT_VIEW if view == "text" else "")
+        + (EXPLORE if explore else ""),
+        toolsets=[emulator_tools],
         # Other providers ignore the anthropic_ setting.
         model_settings=AnthropicModelSettings(anthropic_cache=True, max_tokens=8192),
     )
@@ -113,6 +138,9 @@ async def play_to_lab(
                 elif Agent.is_call_tools_node(node):
                     messages.append(node.model_response)
                     log(describe(node.model_response, run.usage.requests))
+                    if nudged < nudges and not node.model_response.tool_calls:
+                        nudged += 1
+                        run.enqueue(nudge(emulator))
         except UsageLimitExceeded as error:
             reason = str(error)
         except AgentRunError as error:
@@ -120,8 +148,22 @@ async def play_to_lab(
                 raise  # never got going: a bad key or model name
             reason = f"stopped by an error: {error}"
         return Result(
-            in_lab(emulator), reason, run.usage, messages, screens, maps, view
+            in_lab(emulator),
+            reason,
+            run.usage,
+            messages,
+            screens,
+            maps,
+            view,
+            explore,
+            nudged,
         )
+
+
+def nudge(emulator: Emulator) -> str:
+    here = position(emulator).map_id
+    doors = emulator.journal.unopened(here) if emulator.journal else None
+    return " ".join(filter(None, [NUDGE, doors]))
 
 
 def describe(response: ModelResponse, step: int) -> str:
@@ -143,6 +185,8 @@ def save_run(result: Result, folder: Path) -> None:
     details = {
         "goal": GOAL,
         "view": result.view,
+        "explore": result.explore,
+        "nudges": result.nudges,
         "reached": result.reached,
         "reason": result.reason,
         "maps": result.maps,  # where the player was in each screen

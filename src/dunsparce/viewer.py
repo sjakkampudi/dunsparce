@@ -98,6 +98,8 @@ def outcome(
     if speech:
         words = " ".join(speech[-1].split("\n")[1:])
         return {"kind": "text", "text": f"Text on screen: {words}"}
+    if not turn["actions"]:
+        return {"kind": "other", "text": "Did not act, and was asked to go on"}
     if all(action["tool"] == "screenshot" for action in turn["actions"]):
         return {"kind": "look", "text": "Got a screenshot"}
     end = whereabouts(results)

@@ -7,6 +7,8 @@ from typing import Literal
 
 from pyboy import PyBoy
 
+from dunsparce.journal import Journal
+
 Button = Literal["a", "b", "start", "select", "up", "down", "left", "right"]
 
 LOAD_FRAMES = 90
@@ -28,6 +30,12 @@ class Emulator:
         # Waits for text to finish printing, and returns whether a dialogue is open.
         self.settle: Callable[[Emulator], bool] | None = None
         self.dialogue_open = False
+        # Runs text and scripted scenes to the next decision, and returns what was said.
+        self.play_out: Callable[[Emulator], str] | None = None
+        # The question on screen when `play_out` last stopped at a choice.
+        self.question: list[str] | None = None
+        # Remembers what has been seen, to point out repeats. None: say nothing.
+        self.journal: Journal | None = None
 
     def __enter__(self):
         return self

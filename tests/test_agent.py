@@ -9,6 +9,7 @@ from pydantic_ai.models.function import FunctionModel
 from dunsparce.agent import play_to_lab, save_run
 from dunsparce.red_view import describe_screen
 from dunsparce.starter import OAKS_LAB, new_game, position, walk
+from dunsparce.viewer import load
 
 ROUTE = [
     *[("up", 5), ("right", 3)],  # stairs
@@ -60,6 +61,23 @@ def test_scripted_player_reaches_the_lab_using_only_the_tools(red, tmp_path):
 def test_claiming_success_does_not_count(emulator):
     result, _ = play(emulator, lambda messages, info: ModelResponse([TextPart("In!")]))
     assert not result.reached
+    assert result.reason == "the model stopped playing"
+
+
+def test_nudges_keep_it_playing_a_limited_number_of_times(emulator, tmp_path):
+    seen = []
+
+    def respond(messages, info):
+        seen.append(str(messages[-1].parts[-1].content))
+        return ModelResponse([TextPart("I'm stuck. Can you help?")])
+
+    result, _ = play(emulator, respond, nudges=2)
+    assert len(seen) == 3
+    assert all("Nobody is here" in prompt for prompt in seen[1:])
+    assert result.nudges == 2
+    save_run(result, tmp_path / "run")
+    outcomes = [turn["outcome"]["text"] for turn in load(tmp_path / "run")["turns"]]
+    assert outcomes == [*["Did not act, and was asked to go on"] * 2, "Stopped playing"]
     assert result.reason == "the model stopped playing"
 
 

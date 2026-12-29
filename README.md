@@ -79,6 +79,10 @@ memory says the player is in the lab, whatever the model claims, or when it hits
 calls, so the last one can go slightly over, and it cannot work for a model Pydantic AI
 has no price for.
 
+Two switches change how the model behaves, and are off by default so that runs can be
+compared: `--explore` encourages curiosity and points out repeated text and unused doors,
+and `--nudges 3` asks it to go on, up to 3 times, when it stops playing.
+
 Each run saves the conversation and a GIF to `artifacts/agent/`. To look through your runs,
 old ones included, turn by turn in a browser:
 
@@ -134,7 +138,8 @@ your ROM before merging.
 | `pokemon_red.py` | ROM check, `read_state` and the shiny check |
 | `evidence.py` | Compares memory reads with the screen |
 | `red_view.py` | Describes the screen as text: a map of the squares in view, or the dialogue |
-| `red_text.py` | Waits for text to print, and reads whole conversations |
+| `red_text.py` | Plays text and scripted scenes through to the next decision |
+| `journal.py` | Remembers text heard and doors seen, to point out repeats |
 | `tools.py` | [Pydantic AI](https://ai.pydantic.dev) toolsets built on the two above |
 | `starter.py` | Scripted route from power-on to a starter's nickname prompt |
 | `hunt.py` | Parallel search over wait times, and replay |

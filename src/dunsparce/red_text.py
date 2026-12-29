@@ -9,8 +9,11 @@ CURSOR = 0xED  # points at an item in a menu or a yes/no question
 BLANK = 0x7F
 POLL = 4  # frames between looks at the screen
 STEADY = 24  # frames without a change before the text counts as printed
-TEXT_ROWS = (14, 16)  # the two lines of the box at the bottom of the screen
-MAX_BOXES = 80
+BOX_TOP = 12  # first row of the box at the bottom of the screen
+TEXT_ROWS = (14, 16)  # the two lines inside it
+MENU_CORNER = (0, 10)  # row and column of the Start menu's corner
+STUCK = 120  # frames with nothing to read and no control before trying a button
+MAX_ROUNDS = 400
 
 
 def tiles_without_arrow(emulator: Emulator) -> list[list[int]]:
@@ -24,18 +27,25 @@ def on_screen(emulator: Emulator, tile: int) -> bool:
 
 def dialogue_open(emulator: Emulator) -> bool:
     """Whether the box at the bottom of the screen is there. Menus alone do not count."""
-    return red_memory.screen_tiles(emulator.pyboy)[12][0] == BOX_CORNER
+    return red_memory.screen_tiles(emulator.pyboy)[BOX_TOP][0] == BOX_CORNER
+
+
+def printed(emulator: Emulator) -> list[list[int]]:
+    """What to watch while text prints. Battles animate above a dialogue, so only the box
+    counts when there is one."""
+    tiles = tiles_without_arrow(emulator)
+    return tiles[BOX_TOP:] if dialogue_open(emulator) else tiles
 
 
 def settle(emulator: Emulator, limit: int = 600) -> bool:
     """If a text box or menu is open, wait until it has finished printing.
     Returns whether a dialogue is open."""
-    steady, before = 0, tiles_without_arrow(emulator)
+    steady, before = 0, printed(emulator)
     for _ in range(0, limit, POLL):
         if steady >= STEADY or not on_screen(emulator, BOX_CORNER):
             break
         emulator.wait(POLL)
-        now = tiles_without_arrow(emulator)
+        now = printed(emulator)
         steady = steady + POLL if now == before else 0
         before = now
     return dialogue_open(emulator)
@@ -54,7 +64,7 @@ def wait_for_turn(emulator: Emulator, limit: int = 120) -> None:
 def box_lines(emulator: Emulator) -> list[str]:
     """The two lines of dialogue, or nothing if a menu covers them."""
     rows = red_memory.screen_tiles(emulator.pyboy)
-    if not dialogue_open(emulator) or any(CURSOR in row for row in rows[13:17]):
+    if not dialogue_open(emulator) or any(CURSOR in row for row in rows[BOX_TOP:]):
         return []
     lines = (
         "".join(CHARACTERS.get(tile, " ") for tile in rows[row][1:19] if tile != ARROW)
@@ -63,16 +73,38 @@ def box_lines(emulator: Emulator) -> list[str]:
     return [stripped for line in lines if (stripped := line.strip())]
 
 
-def read_dialogue(emulator: Emulator) -> str:
-    """Page through text until it closes or offers a choice. Returns all of it.
+def in_control(emulator: Emulator) -> bool:
+    """Whether the player can act: would Start open the menu? Tries it, then undoes it."""
+    state = emulator.snapshot()
+    emulator.press("start", frames=40)
+    row, column = MENU_CORNER
+    opened = red_memory.screen_tiles(emulator.pyboy)[row][column] == BOX_CORNER
+    emulator.restore(state)
+    return opened
+
+
+def play_out(emulator: Emulator) -> str:
+    """Page through text and wait out scripted scenes, until there is something to decide:
+    a choice, a menu, or control of the player. Returns everything that was said.
 
     Pages with B: it advances text as A does, but never picks a menu item or starts the
     same conversation again."""
     transcript: list[str] = []
-    for _ in range(MAX_BOXES):
+    asked, emulator.question = emulator.question, None
+    idle = 0
+    for _ in range(MAX_ROUNDS):
         emulator.settle_text()
-        if screen_text(emulator.pyboy) is None:
-            break
+        if not dialogue_open(emulator):
+            # A box without a dialogue is a menu or a page the player opened.
+            if screen_text(emulator.pyboy) is not None or in_control(emulator):
+                break
+            emulator.wait(STEADY)
+            idle += STEADY
+            if idle >= STUCK:  # some pages, like a Pokédex entry, have no box
+                emulator.press("b")
+                idle = 0
+            continue
+        idle = 0
         lines = box_lines(emulator)
         # Text scrolls up a line at a time, so the last line read can come round again.
         if lines and transcript and lines[0] == transcript[-1]:
@@ -80,6 +112,9 @@ def read_dialogue(emulator: Emulator) -> str:
         if lines != transcript[-len(lines) :]:
             transcript += lines
         if on_screen(emulator, CURSOR):
+            emulator.question = box_lines(emulator)
+            if transcript == asked:
+                return ""  # the same question as before, with the cursor moved
             break
         before = tiles_without_arrow(emulator)
         wait_for_turn(emulator)

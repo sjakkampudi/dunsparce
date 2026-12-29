@@ -157,6 +157,17 @@ def agent() -> None:
     )
     parser.add_argument("--max-steps", type=int, default=100, help="model calls")
     parser.add_argument("--max-cost", type=Decimal, default=Decimal(1), help="in USD")
+    parser.add_argument(
+        "--explore",
+        action="store_true",
+        help="encourage curiosity, and point out repeated text and unused doors",
+    )
+    parser.add_argument(
+        "--nudges",
+        type=int,
+        default=0,
+        help="times to ask it to go on when it stops playing",
+    )
     args = parser.parse_args()
     require_rom()
 
@@ -170,6 +181,8 @@ def agent() -> None:
                     view=args.view,
                     max_steps=args.max_steps,
                     max_cost=args.max_cost,
+                    explore=args.explore,
+                    nudges=args.nudges,
                 )
             )
         except (UserError, ModelHTTPError) as error:
