@@ -15,6 +15,7 @@ from typing import Any
 from dunsparce.core.environment import Environment
 from dunsparce.core.evaluation import MilestoneEvaluator
 from dunsparce.core.limits import LimitTracker
+from dunsparce.core.navigation import NavStats, nav_reader
 from dunsparce.core.protocols import Agent, EventSink
 from dunsparce.core.resources import ResourceCatalog
 from dunsparce.core.trace import RunDirectory, utc_now
@@ -116,6 +117,8 @@ class Runner:
         self.last_checkpoint_step: int | None = None
         self.last_action_error: str | None = None
         self.step_hashes: list[str] = []
+        # Press outcomes are summarised only for games that offer the navigation contract.
+        self.nav_stats: NavStats | None = NavStats() if nav_reader(env.game) else None
 
     # -- events -----------------------------------------------------------------------------
 
@@ -150,6 +153,8 @@ class Runner:
             "milestones": [vars(h) for h in self.evaluator.reached],
             "agent_state": agent_state is not None,
         }
+        if self.nav_stats is not None:
+            meta["navigation"] = self.nav_stats.to_json()
         ref = self.run_dir.write_checkpoint(step, state, agent_state, meta)
         self.last_checkpoint_step = step
         self.emit({"type": "checkpoint", "step": step, "ref": ref, "reason": reason})
@@ -195,6 +200,8 @@ class Runner:
             tracker.restore(meta["counters"])
             self.evaluator.reached = [MilestoneHit(**hit) for hit in meta["milestones"]]
             self.longest_unchanged = meta.get("longest_unchanged_screen_streak", 0)
+            if self.nav_stats is not None and "navigation" in meta:
+                self.nav_stats = NavStats.from_json(meta["navigation"])
             obs = env.observe(meta.get("last_action_error"))
         self.write_manifest()
 
@@ -291,6 +298,10 @@ class Runner:
                     "state_hash": state_hash,
                     "game_state": dict(progress.state),
                 }
+                if result.presses is not None:
+                    event["presses"] = [p.to_json() for p in result.presses]
+                    if self.nav_stats is not None:
+                        self.nav_stats.add_action(result.presses)
                 if self.run_dir is not None:
                     event["observation"] = self.run_dir.record_parts(obs.parts)
                     event["frame_ref"] = self.run_dir.write_frame(env.step_count, env.screen())
@@ -313,6 +324,8 @@ class Runner:
         tracker = self.tracker
         assert tracker is not None
         totals = tracker.totals() | {"longest_unchanged_screen_streak": self.longest_unchanged}
+        if self.nav_stats is not None:
+            totals["navigation"] = self.nav_stats.totals()
         milestones = list(self.evaluator.reached)
         try:
             final_hash = self.env.state_hash()

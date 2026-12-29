@@ -1,0 +1,44 @@
+# Claude Haiku 5.5 from outside Oak's lab to Viridian City: navigation only. The setup of
+# the notes study's `notes-batch` (screen only, notes with a reminder after 10 turns), 200
+# steps. Needs the ROM, the route1_start state and ANTHROPIC_API_KEY:
+#   uv run dunsparce state build pokemon_red/route1_start
+#   uv run --env-file .env dunsparce run experiments/red_viridian_haiku.toml --trials 5 --label nav-baseline
+scenario = "pokemon_red/viridian"
+seed = 0
+
+[rom]
+path = "roms/pokemon_red.gb"          # or set DUNSPARCE_ROM
+
+[emulator]
+type = "pyboy"
+
+[observation]
+parts = ["screen"]
+screen = { scale = 3 }
+
+[actions]
+type = "controller"
+max_sequence = 10
+settle_quiet_frames = 30            # after each action, wait until the screen is still
+settle_max_frames = 300
+
+[agent]
+type = "llm"
+model = "anthropic:claude-haiku-5-5"
+history_turns = 20
+image_turns = 3
+max_tokens = 8000
+notes_nudge_turns = 10                # remind it to update its notes after 10 turns without
+
+[resources]
+pinned = ["pokemon_red/controls"]
+catalog = ["gen1/*"]
+
+[limits]
+steps = 200
+wall_seconds = 3600
+spend_usd = 2.00
+consecutive_invalid = 10
+
+[trace]
+checkpoint_every = 25

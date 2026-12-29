@@ -36,3 +36,24 @@ def bedroom_state(red_rom_path: Path, tmp_path_factory: pytest.TempPathFactory) 
     )
     emu.close()
     return path
+
+
+@pytest.fixture(scope="session")
+def route1_state(red_rom_path: Path, bedroom_state: Path) -> Path:
+    """Build route1_start once per session, next to the bedroom state."""
+    from dunsparce.core.states import build_state
+    from dunsparce.emulators.pyboy import PyBoyEmulator
+    from dunsparce.games.pokemon_red.game import PokemonRed
+    from dunsparce.games.pokemon_red.states import RECIPES
+
+    emu = PyBoyEmulator()
+    path, _ = build_state(
+        RECIPES["route1_start"],
+        emu,
+        red_rom_path.read_bytes(),
+        SUPPORTED_SHA1,
+        PokemonRed.id,
+        bedroom_state.parents[1],
+    )
+    emu.close()
+    return path

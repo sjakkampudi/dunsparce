@@ -332,7 +332,7 @@ def cmd_check(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-DEFAULT_EMULATOR = {"gb": "pyboy", "fake": "fake"}  # by game platform
+DEFAULT_EMULATOR = {"gb": "pyboy", "fake": "fake", "grid": "gridworld"}  # by game platform
 
 
 def cmd_state(args: argparse.Namespace) -> int:

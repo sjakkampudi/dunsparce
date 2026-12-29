@@ -13,6 +13,7 @@ from typing import IO, Any
 
 from PIL.Image import Image
 
+from dunsparce.core.navigation import summary_text
 from dunsparce.core.types import Part
 
 SCHEMA_VERSION = 1
@@ -150,6 +151,8 @@ class ConsoleSink:
         elif kind == "run_ended":
             reason = event["stop_reason"] or "crashed"
             line = f"stopped: {reason} after {event['totals']['steps']} steps"
+            if event["totals"].get("navigation"):
+                line += f"\nnavigation: {summary_text(event['totals']['navigation'])}"
             if event.get("run_dir"):
                 line += f"\nrun directory: {event['run_dir']}"
         else:

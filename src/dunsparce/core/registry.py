@@ -11,10 +11,12 @@ import importlib
 REGISTRY: dict[str, dict[str, str]] = {
     "emulator": {
         "fake": "dunsparce.testing.fake:FakeEmulator",
+        "gridworld": "dunsparce.testing.gridworld:GridEmulator",
         "pyboy": "dunsparce.emulators.pyboy:PyBoyEmulator",
     },
     "game": {
         "counter": "dunsparce.testing.fake:CounterGame",
+        "gridworld": "dunsparce.testing.gridworld:GridGame",
         "pokemon_red": "dunsparce.games.pokemon_red.game:PokemonRed",
     },
     "observation": {

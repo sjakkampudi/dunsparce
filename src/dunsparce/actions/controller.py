@@ -6,6 +6,7 @@ import hashlib
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from dunsparce.core.navigation import NavReader, PressRecord, classify
 from dunsparce.core.protocols import Emulator
 from dunsparce.core.types import Action, ActionSpec
 
@@ -22,6 +23,11 @@ class ControllerActions:
     scripted walks finish, and the next screenshot shows what a person would wait to see.
     Idle animations (flowers, water, a blinking arrow) cycle through screens already seen,
     so they do not hold it up. It reads only the screen.
+
+    With `nav` (the game's navigation reader, passed by assembly when the game offers it),
+    each press is recorded in `last_presses`: the button and, for a move button pressed
+    while free, whether the player moved, turned or was blocked. Recording only reads; it
+    changes nothing the game does.
     """
 
     id = "controller"
@@ -34,6 +40,7 @@ class ControllerActions:
         press_frames: int = 24,
         settle_quiet_frames: int = 0,
         settle_max_frames: int = 300,
+        nav: NavReader | None = None,
     ) -> None:
         if max_sequence < 1:
             raise ValueError("max_sequence must be at least 1")
@@ -47,6 +54,8 @@ class ControllerActions:
         self.press_frames = press_frames
         self.settle_quiet_frames = settle_quiet_frames
         self.settle_max_frames = settle_max_frames
+        self.nav = nav
+        self.last_presses: list[PressRecord] | None = None
 
     @property
     def assistance(self) -> Mapping[str, Any]:
@@ -132,15 +141,22 @@ class ControllerActions:
         return f"unknown action {action.name!r}; valid actions: press_buttons, wait"
 
     def execute(self, action: Action, emu: Emulator) -> int:
+        presses: list[PressRecord] = []
         if action.name == "wait":
             total = int(action.args["frames"])
             emu.run(total)
         else:
             total = 0
+            after = self.nav(emu) if self.nav is not None else None
             for button in action.args["buttons"]:
+                before = after
                 emu.run(self.hold_frames, (button,))
                 emu.run(self.press_frames - self.hold_frames)
                 total += self.press_frames
+                if self.nav is not None:
+                    after = self.nav(emu)
+                    presses.append(classify(button, before, after))
+        self.last_presses = presses if self.nav is not None else None
         return total + self._settle(emu)
 
     def _settle(self, emu: Emulator) -> int:

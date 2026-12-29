@@ -44,13 +44,17 @@ class Environment:
         self.step_count += 1
         error = self.actions.validate(action)
         frames = 0
+        presses = None
         if error is None:
             try:
                 frames = self.actions.execute(action, self.emulator)
             except Exception as exc:
                 raise EmulatorError(f"{type(exc).__name__}: {exc}") from exc
             self.frame += frames
-        return StepResult(observation=self._observe(error), frames=frames, error=error)
+            presses = getattr(self.actions, "last_presses", None)
+        return StepResult(
+            observation=self._observe(error), frames=frames, error=error, presses=presses
+        )
 
     def observe(self, error: str | None = None) -> Observation:
         """The current observation, without advancing (used when resuming)."""

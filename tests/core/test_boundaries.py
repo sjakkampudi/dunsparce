@@ -38,3 +38,52 @@ def test_core_imports_no_components() -> None:
         if any(name == f or name.startswith(f + ".") for f in FORBIDDEN)
     ]
     assert violations == []
+
+
+# -- the modularity rule for navigation (docs/NAVIGATION_PLAN.md) ---------------------------
+
+SRC = CORE.parent
+GAME_SPECIFIC = SRC / "games" / "pokemon_red"
+# Generic navigation code, which must work for any game offering the contract.
+GENERIC_NAVIGATION = [SRC / "core" / "navigation.py", SRC / "actions" / "controller.py"]
+# Words that would tie generic code to one game (prompt text included).
+GAME_WORDS = ("pokemon", "pokémon", "tileset", "map id", "map_id", "16 pixels", "10x9")
+# Fake machines and homebrew ROMs define their own memory; they are not game addresses.
+OWN_MEMORY = {SRC / "testing" / "homebrew.py"}
+
+
+def test_only_games_import_games() -> None:
+    violations = [
+        f"{path.relative_to(SRC)} imports {name}"
+        for path in sorted(SRC.rglob("*.py"))
+        if SRC / "games" not in path.parents
+        for name in imported_modules(path)
+        if name == "dunsparce.games" or name.startswith("dunsparce.games.")
+    ]
+    assert violations == []
+
+
+def test_generic_navigation_code_names_no_game() -> None:
+    for path in GENERIC_NAVIGATION:
+        text = path.read_text().lower()
+        assert [w for w in GAME_WORDS if w in text] == [], path.name
+
+
+def test_no_memory_address_outside_the_game_package() -> None:
+    """Integer literals in the Game Boy's RAM and I/O range (0x8000-0xFFFF), written in hex,
+    may appear only under games/pokemon_red/."""
+    violations = []
+    for path in sorted(SRC.rglob("*.py")):
+        if GAME_SPECIFIC in path.parents or path in OWN_MEMORY:
+            continue
+        source = path.read_text()
+        for node in ast.walk(ast.parse(source)):
+            if (
+                isinstance(node, ast.Constant)
+                and type(node.value) is int
+                and 0x8000 <= node.value <= 0xFFFF
+            ):
+                literal = ast.get_source_segment(source, node) or ""
+                if literal.lower().startswith("0x"):
+                    violations.append(f"{path.relative_to(SRC)}:{node.lineno} {literal}")
+    assert violations == []

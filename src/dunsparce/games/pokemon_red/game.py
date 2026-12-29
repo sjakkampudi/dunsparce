@@ -7,9 +7,10 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from dunsparce.core.navigation import NavState
 from dunsparce.core.protocols import MemoryReader
 from dunsparce.core.types import Milestone, RomInfo, Scenario, StateFile, StateRecipe
-from dunsparce.games.pokemon_red import memory, states
+from dunsparce.games.pokemon_red import memory, nav, states
 
 # Pokémon Red (USA, Europe), the revision the pret/pokered disassembly documents.
 SUPPORTED_SHA1 = "ea9bcae617fdf159b045185467ae58b2e4a48b9a"
@@ -45,11 +46,16 @@ class PokemonRed:
             "beat_brock": memory.event(emu, memory.EVENT_BEAT_BROCK),
         }
 
+    def nav(self, emu: MemoryReader) -> NavState:
+        """The navigation contract: localization and the visible tiles (see nav.py)."""
+        return nav.nav(emu)
+
     def state_recipes(self) -> Mapping[str, StateRecipe]:
         return states.RECIPES
 
     def scenarios(self) -> Mapping[str, Scenario]:
         bedroom = StateFile(Path("states/pokemon_red/bedroom.state"))
+        brock_goal = "Win the Boulder Badge from Brock, the Gym Leader of Pewter City."
         return {
             "pokemon_red/exit_house": Scenario(
                 id="pokemon_red/exit_house",
@@ -67,7 +73,7 @@ class PokemonRed:
                 id="pokemon_red/brock",
                 game=self.id,
                 start=bedroom,
-                goal="Win the Boulder Badge from Brock, the Gym Leader of Pewter City.",
+                goal=brock_goal,
                 # Map milestones hold from the first frame on the new map; map changes write
                 # the map id before the position (design §15), which these do not read.
                 milestones=[
@@ -84,5 +90,19 @@ class PokemonRed:
                 ],
                 success="boulder_badge",
                 default_limits={"steps": 3000},
+            ),
+            # Navigation only: the starter and the rival battle are behind, Route 1 is ahead.
+            # The goal is Brock's, as a player would be told; success is Viridian City.
+            "pokemon_red/viridian": Scenario(
+                id="pokemon_red/viridian",
+                game=self.id,
+                start=StateFile(Path("states/pokemon_red/route1_start.state")),
+                goal=brock_goal,
+                milestones=[
+                    Milestone("route_1", lambda s: s["map_id"] == memory.ROUTE_1),
+                    Milestone("viridian_city", lambda s: s["map_id"] == memory.VIRIDIAN_CITY),
+                ],
+                success="viridian_city",
+                default_limits={"steps": 200},
             ),
         }

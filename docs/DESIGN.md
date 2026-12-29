@@ -913,6 +913,46 @@ Small refinements to the sketches above, each with the reason. None changes a bo
   its five updates were progress summaries. A press-by-press replay showed about two thirds
   of repeated blocked moves happen inside one action (a blind sequence such as UP x4 into a
   tree), which notes cannot fix; repeats across decisions were 10 in both runs 3 and 4.
+- **Navigation contract and press outcomes (N1, `docs/NAVIGATION_PLAN.md`).** An optional
+  game capability `nav(emu) -> NavState | None` (`core/navigation.py`): an opaque area key,
+  grid `x`, `y`, `facing` as a (dx, dy) vector, `free` (a direction press now would be a
+  walking move), the visible `cells` (grid coordinates, an opaque kind key, a rectangle in
+  the emulator's screen pixels; empty when not free) and `moves` (button to direction). It is
+  not part of the `Game` protocol: games without it still run, and `nav_reader(game)` finds
+  it. Assembly passes it to the action adapter as `nav`, injected like `buttons`, so only
+  adapters that take it get it. With it, `ControllerActions` records each press in
+  `last_presses`: the button and, for a move button pressed while free, `moved`, `turned` or
+  `blocked`, with the position before and after. It only reads memory, so state hashes and
+  replays are unchanged. `StepResult.presses` carries the records; the runner writes them to
+  each step event as `presses` and sums them in `NavStats` into `totals.navigation` (blocked
+  presses, repeats within an action and across decisions, tiles visited, as defined in the
+  report's method section); the counts go into checkpoints, so a resumed run ends with the
+  same counts. The console's last line prints them. The agent sees nothing new in N1.
+- Pokémon Red's `nav` (`games/pokemon_red/nav.py`): the map id as area; a walking tile is
+  2x2 tiles of `wTileMap`, its kind the tileset id and those four tile ids hashed to 8 hex
+  digits; the player stands in column 4, row 4 of the 10x9 grid (checked by a `rom` test: a
+  press that only turns the player changes pixels only inside that cell, the sprite drawn
+  4 pixels up). `free` is `memory.walking_free`: no battle (`wIsInBattle`), no text box or
+  menu (`wFontLoaded` bit 0), no D-pad bit in `wJoyIgnore`, no simulated joypad
+  (`wStatusFlags5` bit 7, `wSimulatedJoypadStatesIndex`), no step in progress
+  (`wWalkCounter`). All checked against pret's `pokered.sym` and shown changing in `rom`
+  tests, at the start menu, Oak's text and scripted walk, a step and the rival battle; each
+  address moved by ±1 makes a test fail. An 8-frame press in a new direction turns and moves
+  in one go, so `turned` occurs only when the turn is blocked.
+- **`pokemon_red/route1_start` and `pokemon_red/viridian` (N1).** The state is built by a
+  scripted route from the bedroom: out of the house, stopped by Oak, Charmander (no
+  nickname), the rival battle fought by pressing A (won, with this ROM and PyBoy version),
+  and out of the lab door: Pallet Town (12, 12) facing down, free. The route's stages are
+  functions the `rom` tests reuse. The scenario has Brock's goal text, success on entering
+  Viridian City (milestones `route_1`, `viridian_city`), 200 steps by default.
+- The grid-world fake (`testing/gridworld.py`, game `gridworld`, emulator `gridworld`,
+  platform `grid`): walls, a ledge, a sign with a text box, two areas joined by a door. It
+  offers the contract with its own geometry (12-pixel cells, a 9x7 view), so every generic
+  navigation feature is tested in the gate without a ROM. `tests/core/test_boundaries.py`
+  now also checks that only `games/` imports `dunsparce.games`, that generic navigation code
+  names no game, and that no hex literal in the Game Boy's 0x8000-0xFFFF range appears
+  outside `games/pokemon_red/` (the homebrew test ROM, which defines its own memory, is
+  exempt).
 - Ruff excludes Markdown (M0): current ruff formats Python inside Markdown code blocks and
   would rewrite these sketches.
 

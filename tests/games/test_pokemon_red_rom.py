@@ -370,3 +370,175 @@ def test_llm_experiments_settle_and_record_it(workdir: Path) -> None:
     data = json.loads((run / "run.json").read_text())
     assert data["stop_reason"] == "success"
     assert data["assistance"]["action_timing"]["settle"] is True
+
+
+# -- navigation (docs/NAVIGATION_PLAN.md, N1) ------------------------------------------------
+
+
+def test_route1_start_is_reproducible_and_outside_the_lab(
+    red_rom_path: Path, route1_state: Path, tmp_path: Path
+) -> None:
+    emu = PyBoyEmulator()
+    path, _ = build_state(
+        RECIPES["route1_start"],
+        emu,
+        red_rom_path.read_bytes(),
+        SUPPORTED_SHA1,
+        "pokemon_red",
+        tmp_path,
+    )
+    assert path.read_bytes() == route1_state.read_bytes()
+    assert memory.position(emu) == (memory.PALLET_TOWN, 12, 12)
+    assert memory.party_count(emu) == 1 and memory.event(emu, memory.EVENT_GOT_STARTER)
+    assert memory.walking_free(emu) and memory.facing(emu) == memory.FACING_DOWN
+    emu.close()
+
+
+def test_tileset_changes_when_leaving_the_house(red_rom_path: Path, bedroom_state: Path) -> None:
+    emu = emulator_at(red_rom_path, bedroom_state)
+    assert memory.tileset(emu) == memory.TILESET_REDS_HOUSE_2
+    press(emu, "RIGHT", *["UP"] * 5, *["RIGHT"] * 3)
+    emu.run(60)
+    assert memory.current_map(emu) == memory.REDS_HOUSE_1F
+    assert memory.tileset(emu) == memory.TILESET_REDS_HOUSE_1
+    press(emu, *["DOWN"] * 5, *["LEFT"] * 4, "DOWN", "DOWN")
+    emu.run(120)
+    assert memory.current_map(emu) == memory.PALLET_TOWN
+    assert memory.tileset(emu) == memory.TILESET_OVERWORLD
+    emu.close()
+
+
+def test_facing_follows_the_last_direction(red_rom_path: Path, bedroom_state: Path) -> None:
+    emu = emulator_at(red_rom_path, bedroom_state)
+    for button, value in (
+        ("LEFT", memory.FACING_LEFT),
+        ("UP", memory.FACING_UP),
+        ("RIGHT", memory.FACING_RIGHT),
+        ("DOWN", memory.FACING_DOWN),
+    ):
+        press(emu, button)
+        assert memory.facing(emu) == value, button
+    emu.close()
+
+
+def test_walk_counter_runs_during_a_step(red_rom_path: Path, bedroom_state: Path) -> None:
+    emu = emulator_at(red_rom_path, bedroom_state)
+    assert memory.walking_free(emu)
+    emu.run(8, ("LEFT",))
+    assert emu.read(memory.WALK_COUNTER)[0] > 0 and not memory.walking_free(emu)
+    emu.run(16)
+    assert emu.read(memory.WALK_COUNTER)[0] == 0 and memory.walking_free(emu)
+    emu.close()
+
+
+def test_walking_free_at_menus_text_scripts_and_battle(
+    red_rom_path: Path, bedroom_state: Path
+) -> None:
+    from dunsparce.games.pokemon_red import states
+
+    emu = emulator_at(red_rom_path, bedroom_state)
+    assert memory.walking_free(emu)
+    press(emu, "START")
+    emu.run(20)
+    assert emu.read(memory.FONT_LOADED)[0] & 1 and not memory.walking_free(emu)
+    press(emu, "B")
+    emu.run(20)
+    assert memory.walking_free(emu)
+
+    states.walk_out_of_the_house(emu)
+    assert memory.walking_free(emu)
+    states.walk_until_oak_stops_you(emu)  # "Hey! Wait!": a text box, the D-pad ignored
+    assert emu.read(memory.JOY_IGNORE)[0] & memory.D_PAD_MASK
+    assert not memory.walking_free(emu)
+    scripted = False
+    for _ in range(400):  # Oak walks the player to the lab
+        press(emu, "B")
+        if emu.read(memory.STATUS_FLAGS_5)[0] & 0x80:
+            scripted = True
+            assert emu.read(memory.SIMULATED_JOYPAD_INDEX)[0] > 0
+            assert not memory.walking_free(emu)
+        if memory.current_map(emu) == memory.OAKS_LAB:
+            break
+    assert scripted
+    states.follow_oak_to_the_lab(emu)
+    assert memory.walking_free(emu)
+    states.choose_the_starter(emu)
+    assert memory.walking_free(emu) and not memory.in_battle(emu)
+    press(emu, "LEFT", "DOWN", "DOWN")
+    for _ in range(300):
+        if memory.in_battle(emu):
+            break
+        press(emu, "B")
+    assert emu.read(memory.IS_IN_BATTLE)[0] == 2  # a trainer battle
+    assert not memory.walking_free(emu)
+    emu.close()
+
+
+def test_nav_geometry_the_player_stands_in_column_4_row_4(
+    red_rom_path: Path, bedroom_state: Path
+) -> None:
+    """A press that only turns the player changes only the player's sprite, which the game
+    draws 4 pixels above the player's cell. The cell nav reports at the player's position
+    must hold that change."""
+    from PIL import ImageChops
+
+    from dunsparce.games.pokemon_red.game import PokemonRed
+
+    emu = emulator_at(red_rom_path, bedroom_state)
+    press(emu, "LEFT", "LEFT", *["UP"] * 5, "LEFT")  # (0, 2), facing left, the PC above
+    state = PokemonRed().nav(emu)
+    assert (state.area, state.x, state.y) == (memory.REDS_HOUSE_2F, 0, 2)
+    before = emu.screen().convert("RGB")
+    press(emu, "UP")
+    emu.run(30)
+    assert memory.position(emu)[1:] == (0, 2) and memory.facing(emu) == memory.FACING_UP
+    box = ImageChops.difference(before, emu.screen().convert("RGB")).getbbox()
+    assert box is not None
+    (cell,) = [c for c in state.cells if (c.x, c.y) == (state.x, state.y)]
+    left, top, right, bottom = cell.rect
+    assert left <= box[0] and box[2] <= right and top - 4 <= box[1] and box[3] <= bottom
+    assert cell.rect == (64, 64, 80, 80)
+    emu.close()
+
+
+def test_nav_cells_keep_their_kind_when_the_view_scrolls(
+    red_rom_path: Path, route1_state: Path
+) -> None:
+    from dunsparce.games.pokemon_red.game import PokemonRed
+
+    game = PokemonRed()
+    emu = emulator_at(red_rom_path, route1_state)
+    first = {(c.x, c.y): c.kind for c in game.nav(emu).cells}
+    assert len(first) == 90
+    press(emu, "RIGHT")
+    second = {(c.x, c.y): c.kind for c in game.nav(emu).cells}
+    assert set(first) != set(second)
+    shared = set(first) & set(second)
+    assert len(shared) == 81
+    # Only background tiles: the same map cell has the same kind wherever it is on screen.
+    assert all(first[p] == second[p] for p in shared)
+    press(emu, "START")
+    emu.run(20)
+    menu = game.nav(emu)
+    assert not menu.free and menu.cells == ()
+    emu.close()
+
+
+def test_scripted_bump_run_counts_two_blocked_one_repeat(
+    workdir: Path, route1_state: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for suffix in (".state", ".json"):
+        shutil.copy(route1_state.with_suffix(suffix), workdir / "states" / "pokemon_red")
+    args = ["run", "experiments/red_viridian_bump_scripted.toml", "--set", 'rom.path=""']
+    assert main(args) == 0
+    data = last_manifest(workdir)
+    nav = data["totals"]["navigation"]
+    assert (nav["blocked"], nav["repeats_within_action"], nav["repeats_across_decisions"]) == (
+        2,
+        1,
+        0,
+    )
+    assert nav["moved"] == 4
+    assert "navigation: 2 blocked presses (repeats: 1 within an action" in capsys.readouterr().out
+    run = max((workdir / "runs").iterdir(), key=lambda p: p.stat().st_mtime)
+    assert main(["replay", str(run)]) == 0

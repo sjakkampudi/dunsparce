@@ -104,6 +104,8 @@ class StepResult:
     observation: Observation
     frames: int  # frames advanced by this step
     error: str | None  # why the action was rejected; None if it was executed
+    # What each press did (navigation.PressRecord), when the action adapter records it.
+    presses: Sequence[Any] | None = None
 
 
 class StopReason(enum.StrEnum):

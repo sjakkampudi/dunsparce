@@ -1,0 +1,190 @@
+"""The navigation contract and press outcomes, for games played on a grid of positions.
+
+A game may offer `nav(emu) -> NavState | None`. It reports where the player is in the
+game's own grid coordinates and what is visible, as opaque keys: nothing here knows what an
+area or a kind of cell means. Every piece of screen geometry comes from the game.
+
+Press outcomes are measured by comparing the game's `NavState` before and after each press.
+`NavStats` turns them into a run's summary counts. All of it is generic: the grid-world fake
+in `dunsparce.testing.gridworld` exercises it without any real game.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Hashable, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Literal, Protocol, runtime_checkable
+
+from dunsparce.core.protocols import MemoryReader
+
+Direction = tuple[int, int]  # (dx, dy); x grows to the right, y grows downward
+Outcome = Literal["moved", "turned", "blocked"]
+
+
+@dataclass(frozen=True)
+class NavCell:
+    x: int  # grid coordinates of the cell
+    y: int
+    kind: str  # opaque key: cells that look the same have the same kind
+    rect: tuple[int, int, int, int]  # left, top, right, bottom on the screen, in pixels
+
+
+@dataclass(frozen=True)
+class NavState:
+    area: Hashable  # opaque key for the current area
+    x: int
+    y: int
+    facing: Direction
+    free: bool  # a direction press now would be a walking move
+    cells: Sequence[NavCell] = ()  # visible cells; empty when not free
+    moves: Mapping[str, Direction] = field(default_factory=dict)  # button -> direction
+
+    @property
+    def position(self) -> tuple[Hashable, int, int]:
+        return (self.area, self.x, self.y)
+
+
+@runtime_checkable
+class Navigable(Protocol):
+    """The optional game capability. Games that do not offer it still run."""
+
+    def nav(self, emu: MemoryReader) -> NavState | None: ...
+
+
+NavReader = Callable[[MemoryReader], "NavState | None"]
+
+
+def nav_reader(game: object) -> NavReader | None:
+    """The game's `nav`, or None when the game does not offer the contract."""
+    nav = getattr(game, "nav", None)
+    return nav if callable(nav) else None
+
+
+@dataclass(frozen=True)
+class PressRecord:
+    """One button press. `outcome` is set only for a move button pressed while free."""
+
+    button: str
+    outcome: Outcome | None
+    before: tuple[Hashable, int, int] | None
+    after: tuple[Hashable, int, int] | None
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "button": self.button,
+            "outcome": self.outcome,
+            "before": None if self.before is None else list(self.before),
+            "after": None if self.after is None else list(self.after),
+        }
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> PressRecord:
+        def pos(value: Any) -> tuple[Hashable, int, int] | None:
+            return None if value is None else (value[0], value[1], value[2])
+
+        return cls(data["button"], data["outcome"], pos(data["before"]), pos(data["after"]))
+
+
+def classify(button: str, before: NavState | None, after: NavState | None) -> PressRecord:
+    """What a press did: moved (position or area changed), turned (only the facing changed)
+    or blocked (neither). No outcome when the press was not a walking move."""
+    if before is None or after is None or not before.free or button not in before.moves:
+        return PressRecord(
+            button,
+            None,
+            None if before is None else before.position,
+            None if after is None else after.position,
+        )
+    if after.position != before.position:
+        outcome: Outcome = "moved"
+    elif after.facing != before.facing:
+        outcome = "turned"
+    else:
+        outcome = "blocked"
+    return PressRecord(button, outcome, before.position, after.position)
+
+
+class NavStats:
+    """Run summary counts from press records.
+
+    A blocked press repeats when the same position and button were blocked before: within
+    the same action, or in an earlier decision. Tiles visited are the distinct positions
+    before and after every press that had an outcome.
+    """
+
+    def __init__(self) -> None:
+        self.direction_presses = 0
+        self.moved = 0
+        self.turned = 0
+        self.blocked = 0
+        self.repeats_within_action = 0
+        self.repeats_across_decisions = 0
+        self._blocked_before: set[tuple] = set()
+        self._visited: set[tuple] = set()
+
+    def add_action(self, presses: Sequence[PressRecord]) -> None:
+        this_action: set[tuple] = set()
+        for press in presses:
+            if press.outcome is None:
+                continue
+            assert press.before is not None and press.after is not None
+            self.direction_presses += 1
+            self._visited.add(tuple(press.before))
+            self._visited.add(tuple(press.after))
+            if press.outcome == "moved":
+                self.moved += 1
+                continue
+            if press.outcome == "turned":
+                self.turned += 1
+                continue
+            self.blocked += 1
+            key = (*press.before, press.button)
+            if key in this_action:
+                self.repeats_within_action += 1
+            elif key in self._blocked_before:
+                self.repeats_across_decisions += 1
+            this_action.add(key)
+        self._blocked_before |= this_action
+
+    def totals(self) -> dict[str, int]:
+        return {
+            "direction_presses": self.direction_presses,
+            "moved": self.moved,
+            "turned": self.turned,
+            "blocked": self.blocked,
+            "repeats_within_action": self.repeats_within_action,
+            "repeats_across_decisions": self.repeats_across_decisions,
+            "tiles_visited": len(self._visited),
+        }
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "counts": self.totals(),
+            "blocked_before": sorted(list(k) for k in self._blocked_before),
+            "visited": sorted(list(k) for k in self._visited),
+        }
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> NavStats:
+        stats = cls()
+        counts = data["counts"]
+        for name in (
+            "direction_presses",
+            "moved",
+            "turned",
+            "blocked",
+            "repeats_within_action",
+            "repeats_across_decisions",
+        ):
+            setattr(stats, name, counts[name])
+        stats._blocked_before = {tuple(k) for k in data["blocked_before"]}
+        stats._visited = {tuple(k) for k in data["visited"]}
+        return stats
+
+
+def summary_text(counts: Mapping[str, int]) -> str:
+    return (
+        f"{counts['blocked']} blocked presses (repeats: {counts['repeats_within_action']} "
+        f"within an action, {counts['repeats_across_decisions']} across decisions), "
+        f"{counts['tiles_visited']} tiles visited"
+    )

@@ -1,0 +1,36 @@
+# A fixed walk that bumps into the fence below Oak's lab twice, then sets off north. It shows
+# the navigation counts in the run summary: 2 blocked presses, 1 repeat. Needs the ROM and
+#   uv run dunsparce state build pokemon_red/route1_start
+scenario = "pokemon_red/viridian"
+seed = 0
+
+[rom]
+path = "roms/pokemon_red.gb"          # or set DUNSPARCE_ROM
+
+[emulator]
+type = "pyboy"
+
+[observation]
+parts = ["screen"]
+screen = { scale = 3 }
+
+[actions]
+type = "controller"
+max_sequence = 10
+
+[agent]
+type = "scripted"
+
+[[agent.script]]
+action = "press_buttons"
+args = { buttons = ["DOWN", "DOWN"] }
+thought = "Walk down into the fence below the lab door, twice."
+
+[[agent.script]]
+action = "press_buttons"
+args = { buttons = ["RIGHT", "RIGHT", "RIGHT", "RIGHT"] }
+thought = "Walk right along the fence, past its end."
+
+[limits]
+steps = 2
+wall_seconds = 300

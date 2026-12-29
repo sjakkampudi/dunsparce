@@ -1,0 +1,34 @@
+# The grid-world fake: no ROM, no key. A wall bump, the ledge, and the door.
+scenario = "gridworld/door"
+seed = 0
+
+[emulator]
+type = "gridworld"
+
+[observation]
+parts = ["screen"]
+
+[actions]
+type = "controller"
+max_sequence = 10
+
+[agent]
+type = "scripted"
+
+[[agent.script]]
+action = "press_buttons"
+args = { buttons = ["UP", "UP", "UP"] }
+thought = "Up one, then into the wall twice."
+
+[[agent.script]]
+action = "press_buttons"
+args = { buttons = ["DOWN", "DOWN", "DOWN", "DOWN", "UP"] }
+thought = "Down over the ledge, then try to climb back."
+
+[[agent.script]]
+action = "press_buttons"
+args = { buttons = ["RIGHT", "RIGHT", "RIGHT", "DOWN"] }
+thought = "Right to the door, and through it."
+
+[limits]
+steps = 10

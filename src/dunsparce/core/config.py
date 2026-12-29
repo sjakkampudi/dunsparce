@@ -22,6 +22,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from dunsparce.core.environment import Environment
+from dunsparce.core.navigation import nav_reader
 from dunsparce.core.protocols import ActionAdapter, Agent, Emulator, Game, ObservationAdapter
 from dunsparce.core.registry import UnknownComponent, resolve
 from dunsparce.core.resources import ResourceCatalog, ResourceError, discover, select
@@ -352,7 +353,11 @@ def assemble(
     actions = None
     if emulator is not None:
         actions = build(
-            "actions", classes["actions"], config.actions.options, buttons=emulator.buttons
+            "actions",
+            classes["actions"],
+            config.actions.options,
+            buttons=emulator.buttons,
+            nav=nav_reader(game),  # passed only to adapters that take it
         )
 
     # Compatibility.
