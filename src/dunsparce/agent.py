@@ -38,6 +38,8 @@ View = Literal["text", "screen"]
 
 INSTRUCTIONS = """\
 You are playing Pokémon Red on a Game Boy. Act only through your tools.
+Nobody is watching or able to help, so don't stop to ask. If you're stuck, try something
+you haven't done yet. Replying without using a tool ends the run.
 Look at the result of each action before deciding what to do next. If a move changes
 nothing, something is in the way: try another direction. Dialogue advances with A or B.
 Before each action, say in one short sentence what you see and what you are trying.
