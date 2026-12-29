@@ -1,0 +1,47 @@
+# The LLM agent on the grid-world fake with the offline stub model: no ROM, no key, no cost.
+# Navigation aids are switched on with --set, e.g. --set actions.stop_on_blocked=true.
+scenario = "gridworld/door"
+seed = 0
+
+[emulator]
+type = "gridworld"
+
+[observation]
+parts = ["screen"]
+
+[actions]
+type = "controller"
+max_sequence = 10
+
+[agent]
+type = "llm"
+model = "stub"
+history_turns = 4
+image_turns = 2
+
+[agent.stub]
+price = 0.0001
+
+[[agent.stub.script]]
+thought = "Up into the wall."
+tool = "press_buttons"
+args = { buttons = ["UP", "UP", "UP", "UP"] }
+
+[[agent.stub.script]]
+thought = "Down towards the ledge."
+tool = "press_buttons"
+args = { buttons = ["DOWN", "DOWN", "DOWN", "DOWN"] }
+
+[[agent.stub.script]]
+thought = "Try to climb back."
+tool = "press_buttons"
+args = { buttons = ["UP", "UP"] }
+
+[[agent.stub.script]]
+thought = "Right to the door."
+tool = "press_buttons"
+args = { buttons = ["RIGHT", "RIGHT", "RIGHT", "DOWN"] }
+
+[limits]
+steps = 10
+spend_usd = 0.01

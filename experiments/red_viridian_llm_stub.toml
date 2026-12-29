@@ -1,0 +1,71 @@
+# The LLM agent on pokemon_red/viridian with the offline stub model: no key, no cost. A fixed
+# script from outside Oak's lab onto Route 1: into the fence, around the lab, north. Turn the
+# navigation aids on with --set (see docs/NAVIGATION_PLAN.md), e.g.
+#   uv run dunsparce run experiments/red_viridian_llm_stub.toml --window \
+#     --set actions.stop_on_blocked=true --set actions.report_presses=true
+# Needs the ROM and: uv run dunsparce state build pokemon_red/route1_start
+scenario = "pokemon_red/viridian"
+seed = 0
+
+[rom]
+path = "roms/pokemon_red.gb"          # or set DUNSPARCE_ROM
+
+[emulator]
+type = "pyboy"
+
+[observation]
+parts = ["screen"]
+screen = { scale = 3 }
+
+[actions]
+type = "controller"
+max_sequence = 10
+settle_quiet_frames = 30
+settle_max_frames = 300
+
+[agent]
+type = "llm"
+model = "stub"
+history_turns = 20
+image_turns = 3
+
+[agent.stub]
+price = 0.0003
+
+[[agent.stub.script]]
+thought = "The fence is below me. I will try to walk down anyway."
+tool = "press_buttons"
+args = { buttons = ["DOWN", "DOWN", "DOWN"] }
+
+[[agent.stub.script]]
+thought = "Left, past the corner of the lab."
+tool = "press_buttons"
+args = { buttons = ["LEFT", "LEFT", "LEFT"] }
+
+[[agent.stub.script]]
+thought = "Up the left side of the lab."
+tool = "press_buttons"
+args = { buttons = ["UP", "UP", "UP", "UP", "UP", "UP", "RIGHT"] }
+
+[[agent.stub.script]]
+thought = "North to the edge of town."
+tool = "press_buttons"
+args = { buttons = ["UP", "UP", "UP", "UP", "UP", "UP", "UP", "UP"] }
+
+[[agent.stub.script]]
+thought = "On up Route 1."
+tool = "press_buttons"
+args = { buttons = ["UP", "UP", "UP", "UP", "UP", "UP"] }
+
+[[agent.stub.script]]
+thought = "Up again."
+tool = "press_buttons"
+args = { buttons = ["UP", "UP", "UP", "UP"] }
+
+[resources]
+pinned = ["pokemon_red/controls"]
+
+[limits]
+steps = 6
+wall_seconds = 300
+spend_usd = 0.05

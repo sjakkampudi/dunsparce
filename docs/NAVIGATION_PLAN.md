@@ -5,7 +5,11 @@ Written 29 Dec 2026 for an implementing agent. It follows `docs/reports/2026-12-
 ## Status
 
 - N1: built and committed (29 Dec 2026); the operator's human check is pending. Gate green; `-m rom` green; each new address ±1 fails a `rom` test.
-- N2 to N7: not started.
+- N2: built and committed (29 Dec 2026); the operator's human check is pending. Human check:
+  `uv run dunsparce run experiments/red_viridian_llm_stub.toml --window --set actions.stop_on_blocked=true --set actions.report_presses=true`
+  (step 1 stops at the fence after one press). Paid batch: `--label nav-closed-loop` with the
+  same two `--set`s on `experiments/red_viridian_haiku.toml`.
+- N3 to N7: not started.
 
 ## Goal
 

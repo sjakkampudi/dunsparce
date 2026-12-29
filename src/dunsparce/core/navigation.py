@@ -104,6 +104,62 @@ def classify(button: str, before: NavState | None, after: NavState | None) -> Pr
     return PressRecord(button, outcome, before.position, after.position)
 
 
+StopReason = Literal["blocked", "area_changed", "not_free"]
+STOP_TEXT = {
+    "blocked": "a move was blocked",
+    "area_changed": "you entered a different area",
+    "not_free": "walking was interrupted (text, a menu, a battle or a scripted scene)",
+}
+
+
+@dataclass(frozen=True)
+class ActionReport:
+    """What one action's presses did, and why a closed-loop sequence stopped early.
+    `show` says whether the agent is to be told (`actions.report_presses`)."""
+
+    presses: tuple[PressRecord, ...]
+    requested: int  # presses asked for
+    stopped: StopReason | None = None  # set when presses were left unpressed
+    show: bool = False
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "presses": [p.to_json() for p in self.presses],
+            "requested": self.requested,
+            "stopped": self.stopped,
+            "show": self.show,
+        }
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> ActionReport:
+        return cls(
+            tuple(PressRecord.from_json(p) for p in data["presses"]),
+            data["requested"],
+            data["stopped"],
+            data.get("show", False),
+        )
+
+    def describe(self) -> str:
+        """Plain text for the agent."""
+        words = []
+        for press in self.presses:
+            if press.outcome == "moved":
+                words.append(f"{press.button} moved")
+            elif press.outcome == "turned":
+                words.append(f"{press.button} turned without moving")
+            elif press.outcome == "blocked":
+                words.append(f"{press.button} blocked (nothing happened)")
+            else:
+                words.append(f"{press.button} pressed")
+        text = "What each press did: " + ", ".join(words) + "."
+        if self.stopped is not None:
+            text += (
+                f" Stopped after {len(self.presses)} of {self.requested} presses: "
+                f"{STOP_TEXT[self.stopped]}."
+            )
+        return text
+
+
 class NavStats:
     """Run summary counts from press records.
 

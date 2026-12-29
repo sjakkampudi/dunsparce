@@ -40,6 +40,9 @@ class Observation:
     frame: int  # emulated frames since scenario start
     parts: Mapping[str, Part]
     last_action_error: str | None = None
+    # The last action's navigation.ActionReport, when the action adapter records one. Agents
+    # tell the model only when its `show` is set (actions.report_presses).
+    last_action_report: Any = None
 
 
 @dataclass(frozen=True)
@@ -104,8 +107,8 @@ class StepResult:
     observation: Observation
     frames: int  # frames advanced by this step
     error: str | None  # why the action was rejected; None if it was executed
-    # What each press did (navigation.PressRecord), when the action adapter records it.
-    presses: Sequence[Any] | None = None
+    # What the action's presses did (navigation.ActionReport), when the adapter records it.
+    report: Any = None
 
 
 class StopReason(enum.StrEnum):

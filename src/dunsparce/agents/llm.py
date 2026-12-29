@@ -442,11 +442,7 @@ class LLMAgent:
         if previous is not None:
             for call in previous.pending_calls:
                 if call.tool_call_id == previous.action_call_id:
-                    content = (
-                        f"Rejected: {obs.last_action_error}"
-                        if obs.last_action_error
-                        else "Done. The screen below shows the result."
-                    )
+                    content = self._action_result(obs)
                 else:
                     content = "Not run: only one action is taken per turn."
                 parts.append(
@@ -480,6 +476,14 @@ class LLMAgent:
                 content.append(f"{name}:\n{json.dumps(part.data, sort_keys=True)}")
         parts.append(m.UserPromptPart(content=content))
         return m.ModelRequest(parts=parts)
+
+    def _action_result(self, obs: Observation) -> str:
+        if obs.last_action_error:
+            return f"Rejected: {obs.last_action_error}"
+        report = obs.last_action_report
+        if report is not None and report.show:
+            return f"{report.describe()} The screen below shows the result."
+        return "Done. The screen below shows the result."
 
     def _render_notes(self) -> str:
         when = (

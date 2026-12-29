@@ -15,7 +15,7 @@ from typing import Any
 from dunsparce.core.environment import Environment
 from dunsparce.core.evaluation import MilestoneEvaluator
 from dunsparce.core.limits import LimitTracker
-from dunsparce.core.navigation import NavStats, nav_reader
+from dunsparce.core.navigation import ActionReport, NavStats, nav_reader
 from dunsparce.core.protocols import Agent, EventSink
 from dunsparce.core.resources import ResourceCatalog
 from dunsparce.core.trace import RunDirectory, utc_now
@@ -116,6 +116,7 @@ class Runner:
         self.unchanged_streak = 0
         self.last_checkpoint_step: int | None = None
         self.last_action_error: str | None = None
+        self.last_action_report: ActionReport | None = None
         self.step_hashes: list[str] = []
         # Press outcomes are summarised only for games that offer the navigation contract.
         self.nav_stats: NavStats | None = NavStats() if nav_reader(env.game) else None
@@ -155,6 +156,8 @@ class Runner:
         }
         if self.nav_stats is not None:
             meta["navigation"] = self.nav_stats.to_json()
+        if self.last_action_report is not None:
+            meta["last_action_report"] = self.last_action_report.to_json()
         ref = self.run_dir.write_checkpoint(step, state, agent_state, meta)
         self.last_checkpoint_step = step
         self.emit({"type": "checkpoint", "step": step, "ref": ref, "reason": reason})
@@ -202,7 +205,11 @@ class Runner:
             self.longest_unchanged = meta.get("longest_unchanged_screen_streak", 0)
             if self.nav_stats is not None and "navigation" in meta:
                 self.nav_stats = NavStats.from_json(meta["navigation"])
-            obs = env.observe(meta.get("last_action_error"))
+            report = meta.get("last_action_report")
+            obs = env.observe(
+                meta.get("last_action_error"),
+                None if report is None else ActionReport.from_json(report),
+            )
         self.write_manifest()
 
         workdir = (
@@ -280,6 +287,7 @@ class Runner:
                 self.longest_unchanged = max(self.longest_unchanged, streak)
                 self.unchanged_streak = streak
                 self.last_action_error = result.error
+                self.last_action_report = result.report
                 state_hash = env.state_hash()
                 self.step_hashes.append(state_hash)
 
@@ -298,10 +306,12 @@ class Runner:
                     "state_hash": state_hash,
                     "game_state": dict(progress.state),
                 }
-                if result.presses is not None:
-                    event["presses"] = [p.to_json() for p in result.presses]
+                if result.report is not None:
+                    event["presses"] = [p.to_json() for p in result.report.presses]
+                    if result.report.stopped is not None:
+                        event["stopped_early"] = result.report.stopped
                     if self.nav_stats is not None:
-                        self.nav_stats.add_action(result.presses)
+                        self.nav_stats.add_action(result.report.presses)
                 if self.run_dir is not None:
                     event["observation"] = self.run_dir.record_parts(obs.parts)
                     event["frame_ref"] = self.run_dir.write_frame(env.step_count, env.screen())

@@ -27,8 +27,8 @@ def grid() -> tuple[GridEmulator, GridGame, ControllerActions]:
 
 def press(controller: ControllerActions, emu: GridEmulator, *buttons: str) -> list[str | None]:
     controller.execute(Action("press_buttons", {"buttons": list(buttons)}), emu)
-    assert controller.last_presses is not None
-    return [p.outcome for p in controller.last_presses]
+    assert controller.last_report is not None
+    return [p.outcome for p in controller.last_report.presses]
 
 
 # -- the contract and the grid world ---------------------------------------------------------
@@ -63,7 +63,7 @@ def test_moves_walls_turns_ledge_and_door() -> None:
     assert press(controller, emu, "UP", "UP") == ["turned", "blocked"]
     assert press(controller, emu, *["RIGHT"] * 3, "DOWN") == ["moved"] * 4
     assert game.nav(emu).area == 1
-    assert controller.last_presses[-1].after == (1, 3, 3)
+    assert controller.last_report.presses[-1].after == (1, 3, 3)
 
 
 def test_text_box_presses_have_no_outcome() -> None:
@@ -88,10 +88,10 @@ def test_no_nav_no_records_and_wait_records_nothing() -> None:
     emu.load(b"")
     plain = ControllerActions(BUTTONS)
     plain.execute(Action("press_buttons", {"buttons": ["UP"]}), emu)
-    assert plain.last_presses is None
+    assert plain.last_report is None
     _, _, controller = grid()
     controller.execute(Action("wait", {"frames": 10}), emu)
-    assert controller.last_presses == []
+    assert controller.last_report.presses == ()
 
 
 def test_recording_does_not_change_the_game() -> None:

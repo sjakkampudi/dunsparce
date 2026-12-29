@@ -542,3 +542,64 @@ def test_scripted_bump_run_counts_two_blocked_one_repeat(
     assert "navigation: 2 blocked presses (repeats: 1 within an action" in capsys.readouterr().out
     run = max((workdir / "runs").iterdir(), key=lambda p: p.stat().st_mtime)
     assert main(["replay", str(run)]) == 0
+
+
+# -- N2: closed-loop sequences ---------------------------------------------------------------
+
+
+def closed_loop():
+    from dunsparce.actions.controller import ControllerActions
+    from dunsparce.games.pokemon_red.game import PokemonRed
+
+    return ControllerActions(
+        PyBoyEmulator.buttons, stop_on_blocked=True, report_presses=True, nav=PokemonRed().nav
+    )
+
+
+def sequence(controller, emu, *buttons: str):
+    from dunsparce.core.types import Action
+
+    controller.execute(Action("press_buttons", {"buttons": list(buttons)}), emu)
+    return controller.last_report
+
+
+def test_closed_loop_stops_at_the_fence_and_jumps_ledges(
+    red_rom_path: Path, route1_state: Path
+) -> None:
+    controller = closed_loop()
+    emu = emulator_at(red_rom_path, route1_state)
+    report = sequence(controller, emu, "DOWN", "DOWN", "DOWN")
+    assert report.stopped == "blocked" and len(report.presses) == 1
+    sequence(controller, emu, "LEFT", "LEFT", "LEFT", *["UP"] * 6, "RIGHT")
+    report = sequence(controller, emu, *["UP"] * 10)  # onto Route 1: the area changes
+    assert report.stopped == "area_changed"
+    assert memory.current_map(emu) == memory.ROUTE_1
+    for _ in range(3):
+        sequence(controller, emu, *["UP"] * 10)
+    assert memory.position(emu) == (memory.ROUTE_1, 10, 28)  # below the ledge
+    report = sequence(controller, emu, "UP", "UP")
+    assert report.stopped == "blocked" and len(report.presses) == 1  # the ledge, from below
+    sequence(controller, emu, "LEFT", "LEFT", "UP", "UP", "RIGHT", "RIGHT")
+    assert memory.position(emu) == (memory.ROUTE_1, 10, 26)  # above it
+    report = sequence(controller, emu, "DOWN", "DOWN")  # the jump takes longer than a press
+    assert report.stopped is None
+    assert [p.after for p in report.presses] == [
+        (memory.ROUTE_1, 10, 28),
+        (memory.ROUTE_1, 10, 29),
+    ]
+    emu.close()
+
+
+def test_closed_loop_never_cuts_presses_through_text(
+    red_rom_path: Path, bedroom_state: Path
+) -> None:
+    from dunsparce.games.pokemon_red import states
+
+    controller = closed_loop()
+    emu = emulator_at(red_rom_path, bedroom_state)
+    states.walk_out_of_the_house(emu)
+    states.walk_until_oak_stops_you(emu)
+    report = sequence(controller, emu, *["B"] * 10)
+    assert report.stopped is None and len(report.presses) == 10
+    assert all(p.outcome is None for p in report.presses)
+    emu.close()

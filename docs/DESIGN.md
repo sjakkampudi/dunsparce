@@ -953,6 +953,23 @@ Small refinements to the sketches above, each with the reason. None changes a bo
   names no game, and that no hex literal in the Game Boy's 0x8000-0xFFFF range appears
   outside `games/pokemon_red/` (the homebrew test ROM, which defines its own memory, is
   exempt).
+- **Closed-loop sequences and press reports (N2).** `actions.stop_on_blocked` ends a
+  `press_buttons` sequence early: at a move button pressed while free that neither moved nor
+  turned the player, when the area changes, or when walking stops (free turns false). After
+  a press that leaves the player busy, the controller first lets up to
+  `actions.busy_grace_frames` (default 30) frames pass for walking to resume: a ledge jump in
+  Red takes 42 frames from the press, longer than one 24-frame press, and must not end the
+  sequence. A sequence that starts while not free (text) is never cut, whatever it presses.
+  `actions.report_presses` replaces "Done. The screen below shows the result." in the
+  tool result with what each press did and why the sequence stopped. Both need the game's
+  `nav`; without it, assembly fails naming the navigation capability. Both are recorded under
+  `assistance.action_timing` only when on, so runs with them off keep their old manifests.
+  The controller's `last_presses` became `last_report`, a `navigation.ActionReport`
+  (presses, presses requested, stop reason, `show`). It reaches the agent as
+  `Observation.last_action_report` (agents print it only when `show` is set) and the trace as
+  each step's `presses` and `stopped_early`. Checkpoints store it, so the first turn after a
+  resume tells the model the same thing an uninterrupted run would. With both switches off
+  frame timing is unchanged; the report run 4 (200 steps) still replays verified.
 - Ruff excludes Markdown (M0): current ruff formats Python inside Markdown code blocks and
   would rewrite these sketches.
 

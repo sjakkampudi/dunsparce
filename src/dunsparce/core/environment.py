@@ -44,28 +44,32 @@ class Environment:
         self.step_count += 1
         error = self.actions.validate(action)
         frames = 0
-        presses = None
+        report = None
         if error is None:
             try:
                 frames = self.actions.execute(action, self.emulator)
             except Exception as exc:
                 raise EmulatorError(f"{type(exc).__name__}: {exc}") from exc
             self.frame += frames
-            presses = getattr(self.actions, "last_presses", None)
+            report = getattr(self.actions, "last_report", None)
         return StepResult(
-            observation=self._observe(error), frames=frames, error=error, presses=presses
+            observation=self._observe(error, report), frames=frames, error=error, report=report
         )
 
-    def observe(self, error: str | None = None) -> Observation:
+    def observe(self, error: str | None = None, report: object = None) -> Observation:
         """The current observation, without advancing (used when resuming)."""
-        return self._observe(error)
+        return self._observe(error, report)
 
-    def _observe(self, error: str | None) -> Observation:
+    def _observe(self, error: str | None, report: object = None) -> Observation:
         parts: dict[str, Part] = {}
         for observer in self.observers:
             parts.update(observer.observe(self.emulator, self.game))
         return Observation(
-            step=self.step_count, frame=self.frame, parts=parts, last_action_error=error
+            step=self.step_count,
+            frame=self.frame,
+            parts=parts,
+            last_action_error=error,
+            last_action_report=report,
         )
 
     def screen(self) -> Image:
