@@ -28,6 +28,7 @@ model = "anthropic:claude-haiku-5-5"
 history_turns = 20
 image_turns = 3
 max_tokens = 8000
+notes = true                          # this variant is about its routing notes
 notes_nudge_turns = 10                # remind it to update its notes after 10 turns without
 
 # The agent's notes. Each section is shown every turn; the guidance tells it what to keep there.

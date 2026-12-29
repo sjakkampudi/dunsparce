@@ -27,6 +27,7 @@ model = "anthropic:claude-haiku-5-5"
 history_turns = 20
 image_turns = 3
 max_tokens = 8000
+# Notes are off by default; --set agent.notes=true turns them on, with this reminder.
 notes_nudge_turns = 10                # remind it to update its notes after 10 turns without
 
 [resources]

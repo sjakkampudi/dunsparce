@@ -99,7 +99,7 @@ class LLMAgent:
         notes_max_chars: int = 1000,
         notes_nudge_turns: int = 0,
         notes_sections: Mapping[str, Mapping[str, str]] | None = None,
-        notes: bool = True,
+        notes: bool = False,
         api_retries: int = 2,
         retry_backoff_s: float = 2.0,
         stub: Mapping[str, Any] | None = None,

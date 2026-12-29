@@ -909,6 +909,11 @@ Small refinements to the sketches above, each with the reason. None changes a bo
   other notes options inert, so one experiment file runs with notes on and off by `--set`;
   `assistance.memory` then records `{"type": "none"}`. A call to `update_notes` while notes
   are off is treated as an unknown tool. Added to test whether notes help at all.
+- Notes are off by default (29 Dec 2026, Srikanth's decision): `agent.notes` defaults to false.
+  Experiments that are about notes set `notes = true` (`fake_llm_stub`,
+  `red_exit_house_llm_stub`, `red_brock_haiku_route`); the other Haiku experiments keep their
+  reminder setting, inert until `--set agent.notes=true`. Recorded runs are unaffected: their
+  manifests hold the resolved config, and replay re-executes actions.
 - Routing notes, measured (run 4, one run): the route section never recorded a blocked spot;
   its five updates were progress summaries. A press-by-press replay showed about two thirds
   of repeated blocked moves happen inside one action (a blind sequence such as UP x4 into a

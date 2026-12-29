@@ -29,6 +29,8 @@ Written 29 Dec 2026 for an implementing agent. It follows `docs/reports/2026-12-
   Town in four `move_to` calls and walks onto Route 1; replay verifies all 6 steps. Gate and
   `-m rom` green. Paid batch: `--label nav-route` (N5's `--set`s plus
   `--set actions.walk=true --set agent.navigation.move_to=true`).
+- 29 Dec 2026, the operator: notes are off by default (`agent.notes = false`), so every rung
+  of N7 runs without notes and the extra batch tests notes on instead.
 - N7: not started; its batches are paid and wait for the operator.
 
 ## Goal
@@ -112,7 +114,7 @@ Everything specific to Pokémon Red lives under `games/pokemon_red/` and nowhere
 - Scenario `pokemon_red/viridian`: same goal text as `pokemon_red/brock`, success on entering Viridian City, default 200 steps.
 - Add the navigation contract, Red's implementation of it, the grid-world fake, and the per-press record, written to the trace only. The agent sees nothing new.
 - Run summary gains: blocked presses, repeats inside one action, repeats across decisions, distinct tiles visited. Definitions as in the report's method section.
-- Experiment `experiments/red_viridian_haiku.toml`: screen only, notes with the 10-turn reminder, as in the report's `notes-batch`.
+- Experiment `experiments/red_viridian_haiku.toml`: screen only, as in the report's `notes-batch` (notes with the 10-turn reminder); since 29 Dec 2026 notes are off unless `--set agent.notes=true`.
 
 Accept: gate passes; `uv run pytest -m rom` passes with tests for each new address and the grid geometry; a scripted run that walks into a wall twice reports 2 blocked, 1 repeat.
 
@@ -186,7 +188,7 @@ Human check: a stub-model run with `--window` walks a multi-turn route. The oper
 ### N7: The study and its report
 
 - Six batches on `pokemon_red/viridian`, 5 trials each, 200 steps, each rung adding to the one before: baseline, closed loop, position, grid, map, routing.
-- One more batch: the routing setup with notes off, to see whether the map replaces them.
+- One more batch: the routing setup with notes on (`--set agent.notes=true`), to see whether notes still add anything to the map. (Notes were on in every rung until the operator made them off by default, 29 Dec 2026.)
 - Then the best setup on `pokemon_red/brock` at 3,000 steps, twice.
 - Measures: rate of reaching Viridian and the step; blocked and repeated presses; tiles of progress per decision; cost per decision; how often `move_to` is called and how its walks end.
 - Write `docs/reports/<date>-navigation-study.md` in the style of the first report, with run and group ids.

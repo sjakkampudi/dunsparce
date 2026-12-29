@@ -23,6 +23,7 @@ settle_max_frames = 300
 [agent]
 type = "llm"
 model = "stub"
+notes = true                          # its script exercises update_notes
 history_turns = 20
 image_turns = 3
 

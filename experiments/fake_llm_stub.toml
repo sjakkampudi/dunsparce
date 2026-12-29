@@ -16,6 +16,7 @@ max_sequence = 10
 [agent]
 type = "llm"
 model = "stub"
+notes = true                          # its script exercises update_notes
 history_turns = 4
 image_turns = 2
 

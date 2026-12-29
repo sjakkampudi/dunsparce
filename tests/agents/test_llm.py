@@ -79,6 +79,7 @@ def make_agent(
     tmp_path: Path, script: Scripted, price: Decimal | None = Decimal("0.01"), **options
 ) -> LLMAgent:
     tmp_path.mkdir(parents=True, exist_ok=True)
+    options.setdefault("notes", True)  # most of these tests exercise the notes
     agent = LLMAgent(model="anthropic:claude-haiku-5-5", **options)
     agent._model = FunctionModel(script, model_name="scripted")
     agent._price = lambda response: price
@@ -672,3 +673,11 @@ def test_notes_off_makes_other_note_settings_inert(tmp_path: Path) -> None:
         assert "notes_nudged" not in agent.act(obs(step)).info
     assert "update_notes" not in [t.name for t in agent.tools]
     assert agent.memory["type"] == "none"
+
+
+def test_notes_are_off_by_default(tmp_path: Path) -> None:
+    agent = LLMAgent(model="stub", stub={"script": [{"thought": "x"}]})
+    assert agent.notes_enabled is False
+    assert agent.memory["type"] == "none"
+    on = LLMAgent(model="stub", stub={"script": [{"thought": "x"}]}, notes=True)
+    assert on.memory["type"] == "notes"
