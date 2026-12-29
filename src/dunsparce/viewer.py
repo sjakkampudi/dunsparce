@@ -91,6 +91,9 @@ def outcome(
     results = shown(after)
     if any(rejected(part) for part in after.parts):
         return {"kind": "rejected", "text": "The action was rejected as invalid"}
+    heard = [i["text"] for i in results if i.get("text", "").startswith("Dialogue:")]
+    if heard:
+        return {"kind": "text", "text": "Read: " + " ".join(heard[-1].split("\n")[1:])}
     speech = [i["text"] for i in results if i.get("text", "").startswith("Text on ")]
     if speech:
         words = " ".join(speech[-1].split("\n")[1:])

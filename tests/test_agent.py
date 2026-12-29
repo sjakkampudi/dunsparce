@@ -140,4 +140,4 @@ def test_every_view_matches_the_loaded_map(red, rooms):
     assert views[-1][0].startswith("Red's house 1F" if rooms == 1 else "Pallet Town")
     if rooms == 2:
         assert any("standing on a D" in view[0] for view in views)
-        assert views[-1][4] == "..##D##..."
+        assert views[-1][4] == "..S#D##..."

@@ -6,6 +6,7 @@ A model plays from the bedroom to Oak's lab using the tools.
 
 - `tools` press buttons, wait, take screenshots, and save and load states.
 - `text-view` describes the screen as a small map or its text. `--view screen` sends images instead.
+- `read_dialogue` returns a whole conversation, stopping at choices. `press_buttons` waits for text to print, and stops early if a text box opens.
 - `goal` ends the run when the game's map is the lab, whatever the model says.
 - `limits` stop it at `--max-steps` or `--max-cost`.
 - `runs` rebuilds a page per run in `artifacts/agent/`, with an index.

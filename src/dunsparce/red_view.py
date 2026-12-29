@@ -1,10 +1,15 @@
 """Describe Pokémon Red's screen as a short piece of text, instead of a screenshot."""
 
 from pyboy import PyBoy
+from pyboy.plugins.game_wrapper_pokemon_gen1_constants import MAPS
 
 from dunsparce import red_memory
 
 BOX_CORNER = 0x79
+# Sprite pictures that are not people, from pokered's sprite_constants.asm.
+POKEMON = {0x05, 0x09, 0x38, 0x3C, 0x43}  # monster, bird, fairy, Seel, Snorlax
+# Poké Ball, fossil, boulder, paper, Pokédex, clipboard, Old Amber
+OBJECTS = {0x3D, 0x3E, 0x3F, 0x40, 0x41, 0x42, 0x44, 0x45}
 MAP_NAMES = {
     0x00: "Pallet Town",
     0x01: "Viridian City",
@@ -14,6 +19,7 @@ MAP_NAMES = {
     0x27: "Blue's house",
     0x28: "Oak's lab",
 }
+PYBOY_MAP_NAMES = {number: name for name, number in MAPS.items()}
 CHARACTERS = {
     **{0x80 + i: chr(ord("A") + i) for i in range(26)},
     **{0xA0 + i: chr(ord("a") + i) for i in range(26)},
@@ -62,7 +68,8 @@ def map_grid(pyboy: PyBoy) -> list[list[str]]:
     walkable = pyboy.game_wrapper.game_area_collision()[::2, ::2]
     grid = [["." if square else "#" for square in row] for row in walkable]
     marks = [(warp, "D") for warp in red_memory.warps(pyboy)]
-    marks += [(sprite, "N") for sprite in red_memory.sprites(pyboy)]
+    marks += [(sign, "S") for sign in red_memory.signs(pyboy)]
+    marks += [((s.x, s.y), sprite_symbol(s)) for s in red_memory.sprites(pyboy)]
     for (map_x, map_y), symbol in [*marks, ((x, y), "@")]:
         column, row = map_x - x + 4, map_y - y + 4
         if 0 <= column < 10 and 0 <= row < 9:
@@ -70,8 +77,17 @@ def map_grid(pyboy: PyBoy) -> list[list[str]]:
     return grid
 
 
+def sprite_symbol(sprite: red_memory.Sprite) -> str:
+    if sprite.picture in POKEMON:
+        return "P"
+    return "O" if sprite.picture in OBJECTS else "N"
+
+
 def map_name(map_id: int) -> str:
-    return MAP_NAMES.get(map_id, f"map {map_id}")
+    if map_id in MAP_NAMES:
+        return MAP_NAMES[map_id]
+    name = PYBOY_MAP_NAMES.get(map_id)
+    return name.replace("_", " ").title() if name else f"map {map_id}"
 
 
 def describe_map(pyboy: PyBoy) -> str:

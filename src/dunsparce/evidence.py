@@ -36,7 +36,22 @@ STEPS: dict[Button, tuple[int, int]] = {
     "left": (-1, 0),
     "right": (1, 0),
 }
-COLORS = {"#": "red", "D": "blue", "N": "orange", "@": "lime"}
+COLORS = {
+    "#": "red",
+    "D": "blue",
+    "N": "orange",
+    "P": "magenta",
+    "O": "cyan",
+    "S": "gold",
+    "@": "lime",
+}
+# From the same place to a square beside each sign, the way to face, and what it says.
+PALLET_SIGNS: list[tuple[list[tuple[Button, int]], Button, str]] = [
+    ([("left", 2)], "up", "RED's house"),
+    ([("right", 6)], "up", "BLUE's house"),
+    ([("right", 2), ("down", 2)], "down", "PALLET TOWN"),
+    ([("right", 11), ("down", 6), ("left", 3)], "down", "OAK POKéMON"),
+]
 CHARMANDER_BASE = {"ATTACK": 52, "DEFENSE": 43, "SPEED": 65, "SPECIAL": 50}
 CHARMANDER_BASE_HP = 39
 # From Red's front door to the square below each door in Pallet Town.
@@ -125,6 +140,7 @@ class Playthrough:
                 "WARP_COUNT, WARPS and CURRENT_MAP: every D, and only a D, leads out",
                 6,
             ),
+            ("signs", "SIGN_COUNT and SIGNS: every S, and only an S, can be read", 5),
             ("sprites", "SPRITES_1 and SPRITES_2 match the drawn sprites", 20),
             ("facing", "PLAYER_FACING follows the button and the drawing", 60),
             ("text", "TILE_MAP matches the letters drawn on screen", 200),
@@ -183,7 +199,7 @@ class Playthrough:
             (column, row)
             for row in range(1, 9)
             for column in range(10)
-            if grid[row][column] in "N@"
+            if grid[row][column] in "NPO@"
         }
         drawn = {square for square in drawn if square[1] > 0}
         where = red_memory.position(self.emulator.pyboy)
@@ -254,6 +270,30 @@ class Playthrough:
         detail = f"doors that work {sorted(proven)}, memory {sorted(listed)}"
         self.checks["doors"].record(sorted(proven) == sorted(listed), detail)
 
+    def check_every_sign(self) -> None:
+        """Read each sign on this map. The ones with text on screen must be exactly the
+        ones memory lists."""
+        emulator, pyboy = self.emulator, self.emulator.pyboy
+        start, proven = emulator.snapshot(), set()
+        listed = red_memory.signs(pyboy)
+        for path, direction, expected in PALLET_SIGNS:
+            walk(emulator, *path)
+            here = red_memory.position(pyboy)
+            before = pixels(emulator)
+            emulator.press(direction)
+            emulator.press("a", frames=90)
+            text = screen_text(pyboy) or ""
+            changed = scroll(before, pixels(emulator)) != (0, 0) or bool(text)
+            if changed and expected in text:
+                dx, dy = STEPS[direction]
+                proven.add((here.x + dx, here.y + dy))
+            detail = f"from {here} facing {direction}: {text!r}, expected {expected}"
+            self.checks["signs"].record(expected in text, detail)
+            self.scene("a_sign", f"a sign that starts with {expected}")
+            emulator.restore(start)
+        detail = f"signs that can be read {sorted(proven)}, memory {sorted(listed)}"
+        self.checks["signs"].record(sorted(proven) == sorted(listed), detail)
+
     def scene(self, name: str, look_for: str) -> None:
         """Save an annotated screenshot for a person or agent to judge."""
         if screen_text(self.emulator.pyboy):
@@ -284,7 +324,8 @@ def annotate(emulator: Emulator, note: str = "") -> Image.Image:
                     box = (x + 2, y + 2, x + size - 3, y + size - 3)
                     draw.rectangle(box, outline=COLORS[symbol], width=3)
         text = (
-            describe_map(pyboy) + "\n\nred blocked, blue door\norange sprite, lime you"
+            describe_map(pyboy)
+            + "\n\nred blocked, blue door\norange person, magenta Pokemon\ncyan object, gold sign, lime you"
         )
     state = read_state(pyboy)
     party = [f"#{m.species_id} L{m.level} {m.hp}/{m.max_hp}HP" for m in state.party]
@@ -359,6 +400,7 @@ def playthrough(play: Playthrough, rom: Path) -> None:
                 play.step(direction)
         play.scene("pallet_town", "outdoors at Red's front door; the door is blue")
         play.check_every_door(PALLET_DOORS)
+        play.check_every_sign()
         for _ in range(5):
             play.step("right")
         play.scene("blues_house", "house and sign boxed red, its door blue")
@@ -372,7 +414,7 @@ def playthrough(play: Playthrough, rom: Path) -> None:
         )
         dismiss_text_then_step(emulator, "down")
         play.probe()
-        play.scene("lab", "Oak's lab; orange on people, balls and books")
+        play.scene("lab", "Oak's lab; orange on people, cyan on balls and books")
 
     with Emulator(rom) as emulator:
         play.emulator, pyboy = emulator, emulator.pyboy

@@ -4,6 +4,7 @@
     agent.run_sync("...", deps=emulator)
 
 `emulator_tools` works with any game.
+`red_text_tools` reads Pokémon Red's dialogue as text, to go with the text view.
 `red_tools` reads Pokémon Red's memory, so leave it out for pixel-only runs.
 
 Tools are async so they run on the event loop's thread, and sequential so that
@@ -19,10 +20,13 @@ from PIL import Image
 from pydantic import Field
 from pydantic_ai import BinaryContent, FunctionToolset, ModelRetry, RunContext
 
+from dunsparce import red_text
 from dunsparce.emulator import Button, Emulator
 from dunsparce.pokemon_red import GameState, read_state
+from dunsparce.red_view import screen_text
 
 emulator_tools = FunctionToolset[Emulator](sequential=True, max_retries=3)
+red_text_tools = FunctionToolset[Emulator](sequential=True, max_retries=3)
 red_tools = FunctionToolset[Emulator](sequential=True, max_retries=3)
 
 SCREEN_SCALE = 3  # 160x144 pixels is small for a vision model to read
@@ -50,8 +54,14 @@ async def press_buttons(
     """Press buttons one after another, releasing each before the next, then see the
     screen. In the overworld, one press of a direction moves one tile, or only turns
     the player if they were facing another way."""
-    for button in buttons:
+    for count, button in enumerate(buttons, 1):
+        was_open = ctx.deps.dialogue_open
         ctx.deps.press_and_load(button)
+        if ctx.deps.dialogue_open and not was_open and count < len(buttons):
+            # The rest were chosen without knowing about this text.
+            pressed = ", ".join(buttons[:count])
+            note = f"Pressed {pressed}, then stopped because text appeared"
+            return [note, view(ctx.deps)]
     return [f"Pressed {', '.join(buttons)}", view(ctx.deps)]
 
 
@@ -61,6 +71,7 @@ async def wait(
 ) -> list[str | BinaryContent]:
     """Let the game run without input, then see the screen. 60 frames is one second."""
     ctx.deps.wait(frames)
+    ctx.deps.settle_text()
     return [f"Waited {frames} frames", view(ctx.deps)]
 
 
@@ -85,6 +96,15 @@ async def load_state(ctx: RunContext[Emulator], slot: str) -> list[str | BinaryC
         raise ModelRetry(f"No state {slot!r}. Saved: {sorted(ctx.deps.slots)}")
     ctx.deps.restore(ctx.deps.slots[slot])
     return [f"Loaded {slot!r}", view(ctx.deps)]
+
+
+@red_text_tools.tool
+async def read_dialogue(ctx: RunContext[Emulator]) -> list[str | BinaryContent]:
+    """When text is on screen, page through all of it and get every line at once. Stops
+    when the text closes or there is a choice to make, which is left for you."""
+    if screen_text(ctx.deps.pyboy) is None:
+        raise ModelRetry("There is no text on screen. Talk to someone with A first.")
+    return [f"Dialogue:\n{red_text.read_dialogue(ctx.deps)}", view(ctx.deps)]
 
 
 @red_tools.tool

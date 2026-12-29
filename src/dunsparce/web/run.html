@@ -133,6 +133,7 @@ function keys(buttons) {
 function describe({ tool, args }) {
   if (tool === "press_buttons" && Array.isArray(args.buttons)) return keys(args.buttons);
   if (tool === "screenshot") return "Screenshot";
+  if (tool === "read_dialogue") return "Read dialogue";
   if (tool === "wait") return `Wait ${args.frames} frames`;
   return `${tool} ${JSON.stringify(args)}`;
 }

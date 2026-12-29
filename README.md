@@ -65,7 +65,7 @@ Pallet Town, x=12 y=6, facing up
 ..........
 ....####..
 ....####..
-...##D##..
+..S##D##..
 ....@.....
 ..........
 ..######..
@@ -134,6 +134,7 @@ your ROM before merging.
 | `pokemon_red.py` | ROM check, `read_state` and the shiny check |
 | `evidence.py` | Compares memory reads with the screen |
 | `red_view.py` | Describes the screen as text: a map of the squares in view, or the dialogue |
+| `red_text.py` | Waits for text to print, and reads whole conversations |
 | `tools.py` | [Pydantic AI](https://ai.pydantic.dev) toolsets built on the two above |
 | `starter.py` | Scripted route from power-on to a starter's nickname prompt |
 | `hunt.py` | Parallel search over wait times, and replay |

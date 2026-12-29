@@ -10,6 +10,7 @@ from pyboy import PyBoy
 Button = Literal["a", "b", "start", "select", "up", "down", "left", "right"]
 
 LOAD_FRAMES = 90
+CLOSE_FRAMES = 40
 
 
 class Emulator:
@@ -24,6 +25,9 @@ class Emulator:
         self.describe: Callable[[PyBoy], str] | None = None
         # Identifies the current scene, so that tools can wait while a new one loads.
         self.scene: Callable[[PyBoy], int] | None = None
+        # Waits for text to finish printing, and returns whether a dialogue is open.
+        self.settle: Callable[[Emulator], bool] | None = None
+        self.dialogue_open = False
 
     def __enter__(self):
         return self
@@ -44,12 +48,22 @@ class Emulator:
         self.wait(frames)
 
     def press_and_load(self, button: Button) -> None:
-        """Press a button and, if that leads to a new scene, wait until it has loaded.
-        Until then the game ignores input and its memory mixes the old and new scenes."""
+        """Press a button and wait for what follows: a new scene to load, or text to print.
+        Until a scene loads, the game ignores input and its memory mixes two scenes."""
         before = self.scene(self.pyboy) if self.scene else None
         self.press(button)
         if self.scene and self.scene(self.pyboy) != before:
             self.wait(LOAD_FRAMES)
+        self.settle_text()
+
+    def settle_text(self) -> None:
+        if not self.settle:
+            return
+        was_open, self.dialogue_open = self.dialogue_open, self.settle(self)
+        if was_open and not self.dialogue_open:
+            # A conversation can end by moving someone, or lead into the next one.
+            self.wait(CLOSE_FRAMES)
+            self.dialogue_open = self.settle(self)
 
     def snapshot(self) -> bytes:
         buffer = io.BytesIO()

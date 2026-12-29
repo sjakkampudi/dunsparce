@@ -20,7 +20,7 @@ def test_views_of_the_real_game(red):
 
 
 def test_map_of_pallet_town(red):
-    """Checked by eye against a screenshot: Red's house, a girl, a fence."""
+    """Checked by eye against a screenshot: Red's house and its sign, a girl, a fence."""
     new_game(red)
     walk(red, ("up", 5), ("right", 3), ("down", 5), ("left", 4), ("down", 2))
     assert describe_screen(red.pyboy).splitlines() == [
@@ -28,10 +28,10 @@ def test_map_of_pallet_town(red):
         "..........",
         "...####...",
         "...####...",
-        "..##D##...",
+        "..S#D##...",
         "....@.....",
         "..N.......",
         ".........#",
-        "...####..#",
+        "...###S..#",
         ".........#",
     ]

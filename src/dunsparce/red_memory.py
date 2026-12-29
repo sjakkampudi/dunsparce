@@ -30,6 +30,8 @@ class Address(IntEnum):
     PLAYER_X = 0xD362
     WARP_COUNT = 0xD3AE
     WARPS = 0xD3AF  # 4 bytes per warp: y, x, destination warp, destination map
+    SIGN_COUNT = 0xD4B0
+    SIGNS = 0xD4B1  # 2 bytes per sign: y, x
 
 
 class Position(NamedTuple):
@@ -67,11 +69,27 @@ def warps(pyboy: PyBoy) -> list[tuple[int, int]]:
     return [(pyboy.memory[entry + 1], pyboy.memory[entry]) for entry in entries]
 
 
-def sprites(pyboy: PyBoy) -> list[tuple[int, int]]:
-    """(x, y) of each visible person or object, leaving out the player."""
+def signs(pyboy: PyBoy) -> list[tuple[int, int]]:
+    """(x, y) of each sign on the current map."""
+    entries = [Address.SIGNS + 2 * i for i in range(pyboy.memory[Address.SIGN_COUNT])]
+    return [(pyboy.memory[entry + 1], pyboy.memory[entry]) for entry in entries]
+
+
+class Sprite(NamedTuple):
+    x: int
+    y: int
+    picture: int
+
+
+def sprites(pyboy: PyBoy) -> list[Sprite]:
+    """Each visible person, Pokémon or object, leaving out the player."""
     memory = pyboy.memory
     return [
-        (memory[Address.SPRITES_2 + i + 5] - 4, memory[Address.SPRITES_2 + i + 4] - 4)
+        Sprite(
+            memory[Address.SPRITES_2 + i + 5] - 4,
+            memory[Address.SPRITES_2 + i + 4] - 4,
+            memory[Address.SPRITES_1 + i],
+        )
         for i in range(0x10, 0x100, 0x10)
         if memory[Address.SPRITES_1 + i] and memory[Address.SPRITES_1 + i + 2] != 0xFF
     ]
