@@ -1,0 +1,65 @@
+# Claude Haiku 5.5 from the bedroom to the Boulder Badge, with routing notes: the short-term
+# section asks for the route and every blocked spot (design §15). A long, paid run: check the limits
+# before starting. Needs the ROM, the bedroom state and ANTHROPIC_API_KEY.
+#   uv run --env-file .env dunsparce run experiments/red_brock_haiku.toml
+# Stop it with Ctrl-C at any time and continue with: uv run dunsparce resume runs/<id>
+scenario = "pokemon_red/brock"
+seed = 0
+
+[rom]
+path = "roms/pokemon_red.gb"          # or set DUNSPARCE_ROM
+
+[emulator]
+type = "pyboy"
+
+[observation]
+parts = ["screen"]
+screen = { scale = 3 }
+
+[actions]
+type = "controller"
+max_sequence = 10
+settle_quiet_frames = 30            # after each action, wait until the screen is still
+settle_max_frames = 300
+
+[agent]
+type = "llm"
+model = "anthropic:claude-haiku-5-5"
+history_turns = 20
+image_turns = 3
+max_tokens = 8000
+notes_nudge_turns = 10                # remind it to update its notes after 10 turns without
+
+# The agent's notes. Each section is shown every turn; the guidance tells it what to keep there.
+[agent.notes_sections.goal]
+heading = "Long-term goal"
+guidance = """your long-term goal and the milestones on the way to it. Update it when you reach \
+a milestone or learn what has to happen next."""
+
+[agent.notes_sections.route]
+heading = "Route and blocked spots"
+guidance = """where you are now, the next place you are heading, and the path you intend to \
+take there. Whenever a move does not move you (the screen did not scroll and the player did \
+not step), write down where you were, which direction was blocked and by what (tree, ledge, \
+wall, fence, water, sign, person). Check this list before choosing a path, so you never try a \
+blocked move twice. Update it every few moves while travelling and whenever a move is \
+blocked; drop entries for areas you have left."""
+
+[agent.notes_sections.world]
+heading = "What I know about the world"
+guidance = """lasting facts about places: where exits, buildings, paths and people are, and \
+where you have already been. Update it when you enter a new area or learn something about \
+one. Keep what you knew before: add to this section rather than starting it over."""
+
+[resources]
+pinned = ["pokemon_red/controls"]
+catalog = ["gen1/*"]
+
+[limits]
+steps = 3000
+wall_seconds = 21600                  # six hours
+spend_usd = 10.00
+consecutive_invalid = 10
+
+[trace]
+checkpoint_every = 25

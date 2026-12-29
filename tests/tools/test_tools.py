@@ -307,3 +307,24 @@ def test_view_script_is_valid_javascript(workdir: Path, tmp_path: Path) -> None:
         [node, "--check", str(path)], check=False, capture_output=True, text=True
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_runs_diff_names_a_changed_notes_section(
+    workdir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    stub = workdir / "experiments" / "fake_llm_stub.toml"
+    section = '[agent.notes_sections.route]\nheading = "Route"\nguidance = "where you go."\n\n'
+    (workdir / "experiments" / "route.toml").write_text(
+        stub.read_text().replace("[agent.stub]", section + "[agent.stub]")
+    )
+    runs = []
+    for experiment in ("fake_llm_stub.toml", "route.toml"):
+        before = set((workdir / "runs").iterdir()) if (workdir / "runs").exists() else set()
+        assert main(["run", f"experiments/{experiment}", "--set", "limits.steps=1"]) == 0
+        (run,) = set((workdir / "runs").iterdir()) - before
+        runs.append(run)
+    capsys.readouterr()
+    assert main(["runs", "--diff", str(runs[0]), str(runs[1])]) == 0
+    out = capsys.readouterr().out
+    assert "config.agent.notes_sections.route.guidance" in out
+    assert "assistance.memory.sections.route.heading" in out

@@ -40,10 +40,24 @@ from dunsparce.core.types import (
 
 READ_RESOURCE = "read_resource"
 UPDATE_NOTES = "update_notes"
-NOTE_SECTIONS = {  # section -> heading shown to the model every turn
-    "goal": "Long-term goal",
-    "plan": "Short-term plan",
-    "world": "What I know about the world",
+DEFAULT_NOTE_SECTIONS: dict[str, dict[str, str]] = {
+    "goal": {
+        "heading": "Long-term goal",
+        "guidance": "your long-term goal and the milestones on the way to it. Update it when "
+        "you reach a milestone or learn what has to happen next.",
+    },
+    "plan": {
+        "heading": "Short-term plan",
+        "guidance": "what you are doing now and your next few steps. Update it when you start "
+        "something new, finish it, or an approach has failed twice; write down what failed so "
+        "you do not repeat it.",
+    },
+    "world": {
+        "heading": "What I know about the world",
+        "guidance": "lasting facts about places: where exits, paths, obstacles and people are, "
+        "and where you have already been. Update it when you enter a new area or learn "
+        "something about one.",
+    },
 }
 IMAGE_STUB = "[screenshot from this turn omitted to save context]"
 TRANSIENT = (
@@ -80,6 +94,8 @@ class LLMAgent:
         max_internal_calls: int = 3,
         notes_max_chars: int = 1000,
         notes_nudge_turns: int = 0,
+        notes_sections: Mapping[str, Mapping[str, str]] | None = None,
+        notes: bool = True,
         api_retries: int = 2,
         retry_backoff_s: float = 2.0,
         stub: Mapping[str, Any] | None = None,
@@ -96,14 +112,24 @@ class LLMAgent:
         self.max_internal_calls = max_internal_calls
         if notes_max_chars < 1 or notes_nudge_turns < 0:
             raise ValueError("need notes_max_chars >= 1 and notes_nudge_turns >= 0")
+        # notes = false makes the other notes options inert, so one experiment file can be run
+        # with notes on and off by --set; assistance.memory records "none".
+        self.notes_enabled = notes
         self.notes_max_chars = notes_max_chars  # per section
         self.notes_nudge_turns = notes_nudge_turns  # 0: never remind
-        self.memory: dict[str, Any] = {  # recorded in the assistance block
-            "type": "notes",
-            "sections": list(NOTE_SECTIONS),
-            "max_chars_per_section": notes_max_chars,
-            "nudge_turns": notes_nudge_turns,
-        }
+        self.sections = _sections(
+            DEFAULT_NOTE_SECTIONS if notes_sections is None else notes_sections
+        )
+        self.memory: dict[str, Any] = (  # recorded in the assistance block
+            {
+                "type": "notes",
+                "sections": {name: dict(spec) for name, spec in self.sections.items()},
+                "max_chars_per_section": notes_max_chars,
+                "nudge_turns": notes_nudge_turns,
+            }
+            if notes
+            else {"type": "none", "ignored_options": ["notes_nudge_turns", "notes_sections"]}
+        )
         self.api_retries = api_retries
         self.retry_backoff_s = retry_backoff_s
         self.sleep: Callable[[float], None] = time.sleep
@@ -132,7 +158,7 @@ class LLMAgent:
         self.system_prompt = ""
         self.tools: list[ToolDefinition] = []
         self.action_names: set[str] = set()
-        self.notes: dict[str, str] = dict.fromkeys(NOTE_SECTIONS, "")
+        self.notes: dict[str, str] = dict.fromkeys(self.sections, "")
         self.notes_updated_turn = 0
         self.turns: list[Turn] = []
         self.step = 0
@@ -157,7 +183,7 @@ class LLMAgent:
         self.action_names = {spec.name for spec in ctx.actions}
         self.tools = [_tool(spec) for spec in ctx.actions] + self._internal_tools(ctx.resources)
         self.system_prompt = self._system_prompt(ctx)
-        self.notes = dict.fromkeys(NOTE_SECTIONS, "")
+        self.notes = dict.fromkeys(self.sections, "")
         self.notes_updated_turn = 0
         self.turns = []
         self.step = 0
@@ -175,7 +201,7 @@ class LLMAgent:
         if data.get("version") != 2:
             raise AgentError(f"unknown LLM agent state version {data.get('version')!r}")
         self.step = data["step"]
-        self.notes = dict.fromkeys(NOTE_SECTIONS, "") | data["notes"]
+        self.notes = dict.fromkeys(self.sections, "") | data["notes"]
         self.notes_updated_turn = data["notes_updated_turn"]
         self.identity.update(data.get("identity", {}))
         if self._stub_position is not None and data.get("stub_position") is not None:
@@ -246,21 +272,8 @@ class LLMAgent:
                 "Before each action tool call, write one or two short sentences: what you see "
                 "on the screen and what you are trying to do."
             )
-        parts.append(
-            "You keep notes in three sections, shown to you every turn. Older turns drop out of "
-            "your view, so the notes are your only lasting memory. Use "
-            f"{UPDATE_NOTES} to replace one or more sections (at most {self.notes_max_chars} "
-            "characters each); sections you leave out are kept.\n"
-            "- goal: your long-term goal and the milestones on the way to it. Update it when "
-            "you reach a milestone or learn what has to happen next.\n"
-            "- plan: what you are doing now and your next few steps. Update it when you start "
-            "something new, finish it, or an approach has failed twice; write down what failed "
-            "so you do not repeat it.\n"
-            "- world: lasting facts about places: where exits, paths, obstacles and people are, "
-            "and where you have already been. Update it when you enter a new area or learn "
-            "something about one.\n"
-            "On your first turn, write a goal and a plan."
-        )
+        if self.notes_enabled:
+            parts.append(self._notes_instructions())
         catalog: ResourceCatalog = ctx.resources
         for resource in catalog.pinned:
             parts.append(f"## Reference: {resource.title} ({resource.id})\n\n{resource.body}")
@@ -271,24 +284,38 @@ class LLMAgent:
             )
         return "\n\n".join(parts)
 
+    def _notes_instructions(self) -> str:
+        return (
+            f"You keep notes in {len(self.sections)} sections, shown to you every turn. Older "
+            "turns drop out of your view, so the notes are your only lasting memory. Use "
+            f"{UPDATE_NOTES} to replace one or more sections (at most {self.notes_max_chars} "
+            "characters each); sections you leave out are kept.\n"
+            + "".join(f"- {name}: {spec['guidance']}\n" for name, spec in self.sections.items())
+            + "On your first turn, fill in every section you can."
+        )
+
     def _internal_tools(self, catalog: ResourceCatalog) -> list[ToolDefinition]:
-        tools = [
-            ToolDefinition(
-                name=UPDATE_NOTES,
-                description=(
-                    "Replace one or more sections of your notes; sections you leave out are "
-                    "kept. Does not act in the game."
-                ),
-                parameters_json_schema={
-                    "type": "object",
-                    "properties": {
-                        name: {"type": "string", "description": heading}
-                        for name, heading in NOTE_SECTIONS.items()
+        tools = (
+            []
+            if not self.notes_enabled
+            else [
+                ToolDefinition(
+                    name=UPDATE_NOTES,
+                    description=(
+                        "Replace one or more sections of your notes; sections you leave out are "
+                        "kept. Does not act in the game."
+                    ),
+                    parameters_json_schema={
+                        "type": "object",
+                        "properties": {
+                            name: {"type": "string", "description": spec["heading"]}
+                            for name, spec in self.sections.items()
+                        },
+                        "additionalProperties": False,
                     },
-                    "additionalProperties": False,
-                },
-            )
-        ]
+                )
+            ]
+        )
         if catalog.catalog:
             tools.append(
                 ToolDefinition(
@@ -349,7 +376,12 @@ class LLMAgent:
                     info["ignored_calls"] = ignored
                 return self._decision(_action(chosen), thoughts, usage, info)
 
-            internal = [c for c in calls if c.tool_name in (READ_RESOURCE, UPDATE_NOTES)]
+            offered = {t.name for t in self.tools}
+            internal = [
+                c
+                for c in calls
+                if c.tool_name in (READ_RESOURCE, UPDATE_NOTES) and c.tool_name in offered
+            ]
             if internal and internal_left > 0:
                 internal_left -= 1
                 returns = [self._run_internal(c, info) for c in calls]
@@ -425,9 +457,12 @@ class LLMAgent:
         content: list[m.UserContent] = [f"Turn {self.step}."]
         if obs.last_action_error and not parts:
             content.append(f"Your last action was rejected: {obs.last_action_error}")
-        content.append(self._render_notes())
+        if self.notes_enabled:
+            content.append(self._render_notes())
         self._nudged = bool(
-            self.notes_nudge_turns and self.step - self.notes_updated_turn >= self.notes_nudge_turns
+            self.notes_enabled
+            and self.notes_nudge_turns
+            and self.step - self.notes_updated_turn >= self.notes_nudge_turns
         )
         if self._nudged:
             content.append(
@@ -453,15 +488,15 @@ class LLMAgent:
             else "never updated"
         )
         lines = [f"Your notes ({when}):"]
-        for name, heading in NOTE_SECTIONS.items():
-            lines.append(f"[{name}] {heading}: {self.notes[name] or '(empty)'}")
+        for name, spec in self.sections.items():
+            lines.append(f"[{name}] {spec['heading']}: {self.notes[name] or '(empty)'}")
         return "\n".join(lines)
 
     def _update_notes(self, args: Mapping[str, Any], info: dict[str, Any]) -> str:
-        unknown = sorted(set(args) - set(NOTE_SECTIONS))
-        given = {k: str(v) for k, v in args.items() if k in NOTE_SECTIONS and v is not None}
+        unknown = sorted(set(args) - set(self.sections))
+        given = {k: str(v) for k, v in args.items() if k in self.sections and v is not None}
         if not given:
-            return f"Nothing updated: give at least one of {', '.join(NOTE_SECTIONS)}." + (
+            return f"Nothing updated: give at least one of {', '.join(self.sections)}." + (
                 f" Unknown sections: {', '.join(unknown)}." if unknown else ""
             )
         cut = [k for k, v in given.items() if len(v) > self.notes_max_chars]
@@ -490,7 +525,7 @@ class LLMAgent:
             else:
                 content = resource.body
                 info["resources_read"].append(resource.id)
-        elif call.tool_name == UPDATE_NOTES:
+        elif call.tool_name == UPDATE_NOTES and self.notes_enabled:
             content = self._update_notes(args, info)
         else:
             content = "Not run: only one action is taken per turn, and it must come alone."
@@ -663,6 +698,20 @@ class _UsageSum:
             cost_usd=self.cost,
             latency_s=round(self.latency, 3),
         )
+
+
+def _sections(value: Mapping[str, Any]) -> dict[str, dict[str, str]]:
+    """Validate `notes_sections`: name -> {heading, guidance}, in the order given."""
+    if not isinstance(value, Mapping) or not value:
+        raise ValueError("notes_sections must name at least one section")
+    sections = {}
+    for name, spec in value.items():
+        if not str(name).isidentifier():
+            raise ValueError(f"notes_sections: {name!r} is not a valid section name")
+        if not isinstance(spec, Mapping) or set(spec) != {"heading", "guidance"}:
+            raise ValueError(f"notes_sections.{name} needs exactly 'heading' and 'guidance'")
+        sections[str(name)] = {"heading": str(spec["heading"]), "guidance": str(spec["guidance"])}
+    return sections
 
 
 def _plus(total: int | None, value: int | None) -> int | None:

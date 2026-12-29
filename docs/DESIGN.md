@@ -895,6 +895,24 @@ Small refinements to the sketches above, each with the reason. None changes a bo
   stood then. Rejected for now: telling the agent whether its last action changed the screen
   (perception done for it), and an attempt log keyed by screen hash (screens rarely repeat
   exactly outdoors).
+- **Note sections are configurable (after the first Brock attempts).** `agent.notes_sections`
+  maps each section name to a `heading` and the `guidance` the prompt gives for it; the
+  default is `goal`, `plan` and `world`. The definitions are recorded in the configuration and
+  in `assistance.memory`, so `runs --diff` shows when two runs used different notes. The
+  routing variant (`experiments/red_brock_haiku_route.toml`) replaces `plan` with `route`:
+  where it is, where it is heading, the path,
+  and every spot where a move did not move it, by direction and obstacle, to be checked
+  before choosing a path. Its `world` guidance now says to add to the section, not restart
+  it. The agent has to notice a blocked move from the screen itself; nothing tells it.
+- `agent.notes = false` (after the first Brock attempts) removes notes entirely: no
+  `update_notes` tool, no notes in the prompt or turn messages, no reminders. It makes the
+  other notes options inert, so one experiment file runs with notes on and off by `--set`;
+  `assistance.memory` then records `{"type": "none"}`. A call to `update_notes` while notes
+  are off is treated as an unknown tool. Added to test whether notes help at all.
+- Routing notes, measured (run 4, one run): the route section never recorded a blocked spot;
+  its five updates were progress summaries. A press-by-press replay showed about two thirds
+  of repeated blocked moves happen inside one action (a blind sequence such as UP x4 into a
+  tree), which notes cannot fix; repeats across decisions were 10 in both runs 3 and 4.
 - Ruff excludes Markdown (M0): current ruff formats Python inside Markdown code blocks and
   would rewrite these sketches.
 

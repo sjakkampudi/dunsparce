@@ -555,12 +555,8 @@ def test_nudge_after_configured_turns_without_an_update(tmp_path: Path) -> None:
         nudged.append(agent.act(obs(step)).info.get("notes_nudged", False))
     assert nudged == [False, False, True, True, True]
     assert "You have not updated your notes for 3 turns" in texts(script.requests[2][-1])
-    assert agent.memory == {
-        "type": "notes",
-        "sections": ["goal", "plan", "world"],
-        "max_chars_per_section": 1000,
-        "nudge_turns": 3,
-    }
+    assert list(agent.memory["sections"]) == ["goal", "plan", "world"]
+    assert agent.memory["nudge_turns"] == 3 and agent.memory["max_chars_per_section"] == 1000
 
 
 def test_no_nudge_by_default_and_an_update_resets_it(tmp_path: Path) -> None:
@@ -579,3 +575,100 @@ def test_no_nudge_by_default_and_an_update_resets_it(tmp_path: Path) -> None:
     # two turns after the update, is again.
     assert flags == [False, True, True, False, True]
     assert agent.notes_updated_turn == 3
+
+
+ROUTE_SECTIONS = {
+    "goal": {"heading": "Long-term goal", "guidance": "where you are ultimately going."},
+    "route": {
+        "heading": "Route and obstacles",
+        "guidance": "your next destination, the path you mean to take, and every spot where a "
+        "move did not move you.",
+    },
+}
+
+
+def test_custom_sections_shape_the_prompt_tool_and_notes(tmp_path: Path) -> None:
+    script = Scripted(
+        respond(call("update_notes", {"route": "tree north of the sign"})), respond(PRESS_A)
+    )
+    agent = make_agent(tmp_path, script, notes_sections=ROUTE_SECTIONS)
+    agent.act(obs(0))
+    system = next(
+        p.content for p in script.requests[0][0].parts if isinstance(p, m.SystemPromptPart)
+    )
+    assert "You keep notes in 2 sections" in system
+    assert "- route: your next destination, the path you mean to take" in system
+    tool = next(t for t in agent.tools if t.name == "update_notes")
+    assert list(tool.parameters_json_schema["properties"]) == ["goal", "route"]
+    assert agent.notes == {"goal": "", "route": "tree north of the sign"}
+    agent.act(obs(1))
+    assert "[route] Route and obstacles: tree north of the sign" in texts(script.requests[-1][-1])
+    assert agent.memory["sections"]["route"]["heading"] == "Route and obstacles"
+
+
+def test_sections_survive_save_and_load(tmp_path: Path) -> None:
+    script = Scripted(
+        respond(call("update_notes", {"route": "ledge at the sign"})), respond(PRESS_A)
+    )
+    first = make_agent(tmp_path / "a", script, notes_sections=ROUTE_SECTIONS)
+    first.act(obs(0))
+    second = make_agent(tmp_path / "b", Scripted(respond(PRESS_A)), notes_sections=ROUTE_SECTIONS)
+    second.load(first.save())
+    assert second.notes == {"goal": "", "route": "ledge at the sign"}
+
+
+@pytest.mark.parametrize(
+    "sections, message",
+    [
+        ({}, "at least one section"),
+        ({"my route": {"heading": "h", "guidance": "g"}}, "not a valid section name"),
+        ({"route": {"heading": "h"}}, "exactly 'heading' and 'guidance'"),
+        ({"route": "just text"}, "exactly 'heading' and 'guidance'"),
+    ],
+)
+def test_bad_sections(sections: dict, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        LLMAgent(model="stub", stub={"script": [{"thought": "x"}]}, notes_sections=sections)
+
+
+def test_brock_experiment_asks_for_routing_notes(tmp_path: Path) -> None:
+    import tomllib
+
+    root = Path(__file__).resolve().parents[2]
+    options = tomllib.loads((root / "experiments" / "red_brock_haiku_route.toml").read_text())[
+        "agent"
+    ]
+    options.pop("type")
+    agent = LLMAgent(**options)  # constructing needs no key
+    assert list(agent.sections) == ["goal", "route", "world"]
+    assert "which direction was blocked and by what" in agent.sections["route"]["guidance"]
+    assert agent.notes_nudge_turns == 10
+
+
+def test_notes_can_be_turned_off(tmp_path: Path) -> None:
+    script = Scripted(respond(call("update_notes", {"plan": "x"})), respond(PRESS_A))
+    agent = make_agent(tmp_path, script, notes=False)
+    decision = agent.act(obs(0))
+    system = next(
+        p.content for p in script.requests[0][0].parts if isinstance(p, m.SystemPromptPart)
+    )
+    assert "notes" not in system.lower()
+    assert "update_notes" not in [t.name for t in agent.tools]
+    assert "Your notes" not in texts(script.requests[0][-1])
+    # A call to the missing tool is treated like any unknown tool: re-asked, notes untouched.
+    assert decision.info["reasked"] == "'update_notes' is not an available tool"
+    assert decision.action.name == "press_buttons"
+    assert agent.memory["type"] == "none"
+    for step in range(1, 15):
+        assert "notes_nudged" not in agent.act(obs(step)).info
+
+
+def test_notes_off_makes_other_note_settings_inert(tmp_path: Path) -> None:
+    script = Scripted(respond(PRESS_A))
+    agent = make_agent(
+        tmp_path, script, notes=False, notes_nudge_turns=2, notes_sections=ROUTE_SECTIONS
+    )
+    for step in range(5):
+        assert "notes_nudged" not in agent.act(obs(step)).info
+    assert "update_notes" not in [t.name for t in agent.tools]
+    assert agent.memory["type"] == "none"
