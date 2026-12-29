@@ -1,0 +1,70 @@
+# The LLM agent with every navigation aid on, on pokemon_red/viridian with the offline stub
+# model: no key, no cost. The stub keeps asking move_to for the north edge of the town, so the
+# route is found over several turns, learning from each block (docs/NAVIGATION_PLAN.md, N6).
+#   uv run dunsparce run experiments/red_viridian_move_to_stub.toml --window
+# Needs the ROM and: uv run dunsparce state build pokemon_red/route1_start
+scenario = "pokemon_red/viridian"
+seed = 0
+
+[rom]
+path = "roms/pokemon_red.gb"          # or set DUNSPARCE_ROM
+
+[emulator]
+type = "pyboy"
+
+[observation]
+parts = ["screen", "nav"]
+screen = { scale = 3, grid = true }
+
+[actions]
+type = "controller"
+max_sequence = 10
+settle_quiet_frames = 30
+settle_max_frames = 300
+stop_on_blocked = true
+report_presses = true
+walk = true
+max_walk = 30
+
+[agent]
+type = "llm"
+model = "stub"
+history_turns = 20
+image_turns = 3
+
+[agent.navigation]
+position = true
+map = true
+move_to = true
+
+[agent.stub]
+price = 0.0001
+
+[[agent.stub.script]]
+thought = "The way north out of town is at the top edge. I will walk there."
+tool = "move_to"
+args = { x = 10, y = 0 }
+
+[[agent.stub.script]]
+thought = "Blocked. Again, another way."
+tool = "move_to"
+args = { x = 10, y = 0 }
+
+[[agent.stub.script]]
+thought = "Blocked again. Once more."
+tool = "move_to"
+args = { x = 10, y = 0 }
+
+[[agent.stub.script]]
+thought = "Nearly there."
+tool = "move_to"
+args = { x = 10, y = 0 }
+
+[[agent.stub.script]]
+thought = "At the edge of town: on north."
+tool = "press_buttons"
+args = { buttons = ["UP", "UP", "UP"] }
+
+[limits]
+steps = 6
+spend_usd = 0.01

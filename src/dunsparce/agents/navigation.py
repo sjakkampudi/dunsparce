@@ -10,9 +10,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
+
+from dunsparce.core.navigation import ActionReport, Direction, NavState
 
 FEATURES = ("position", "map", "move_to")
 DEFAULT_COSTS = {"stood": 1, "enterable": 2, "unknown": 5, "blocking": 25, "blocked_edge": 1000}
@@ -97,3 +99,67 @@ MAP_INSTRUCTIONS = (
     "fact. Only the newest turn carries the map. Use it to avoid walls you have already hit "
     "and to find ways you have not tried."
 )
+
+
+MOVE_TO = "move_to"
+MOVE_TO_INSTRUCTIONS = (
+    "You can walk with move_to(x, y): it walks to that cell of the area you are in, along the "
+    "cheapest route on your map, preferring cells you have stood on and avoiding cells that "
+    "blocked you. Choose the destination yourself: an exit, an unexplored cell at the edge of "
+    "the map, or a cell you can see on the screen. The walk stops early if something blocks "
+    "it, the area changes, or walking is interrupted, and the map learns from it; call "
+    "move_to again to try another way. Use press_buttons for everything that is not walking: "
+    "talking, menus, text and battles."
+)
+
+
+def move_to_tool() -> dict[str, Any]:
+    """Name, description and JSON Schema of the move_to tool."""
+    return {
+        "name": MOVE_TO,
+        "description": (
+            "Walk to the cell at x, y in the current area, along the best route known on "
+            "your map. Takes one turn. Only while you are free to walk."
+        ),
+        "parameters_json_schema": {
+            "type": "object",
+            "properties": {"x": {"type": "integer"}, "y": {"type": "integer"}},
+            "required": ["x", "y"],
+            "additionalProperties": False,
+        },
+    }
+
+
+def buttons_for(path: Sequence[Direction], moves: Mapping[str, Direction]) -> list[str]:
+    by_direction: dict[Direction, str] = {}
+    for button, d in moves.items():
+        by_direction.setdefault(tuple(d), button)  # type: ignore[arg-type]
+    return [by_direction[d] for d in path]
+
+
+def walk_result(walk: Mapping[str, Any], nav: NavState | None, report: ActionReport | None) -> str:
+    """Where a move_to's walk ended, and why."""
+    tx, ty = walk["target"]
+    if nav is None:
+        return "The walk ended."
+    here = f"x={nav.x}, y={nav.y}"
+    if nav.area != walk["area"]:
+        return f"You entered area {nav.area}; you are at {here}."
+    if (nav.x, nav.y) == (tx, ty):
+        return f"Arrived at {here}."
+    last = report.presses[-1] if report is not None and report.presses else None
+    if last is not None and last.outcome == "blocked" and nav.moves.get(last.button):
+        dx, dy = nav.moves[last.button]
+        return (
+            f"Blocked: the cell at x={nav.x + dx}, y={nav.y + dy} could not be entered. You "
+            f"are at {here}; your map now marks it. Call move_to again to try another way."
+        )
+    if (report is not None and report.stopped == "not_free") or not nav.free:
+        return f"Interrupted by text, a menu, a battle or a scripted scene; you are at {here}."
+    if walk.get("cut"):
+        return (
+            f"Walked the first {len(walk['buttons'])} of {walk['route_length']} steps of the "
+            f"route to x={tx}, y={ty} (at most {len(walk['buttons'])} per call); you are at "
+            f"{here}. Call move_to again to go on."
+        )
+    return f"The walk ended at {here}, not at x={tx}, y={ty}."

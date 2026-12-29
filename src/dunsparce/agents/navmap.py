@@ -13,6 +13,7 @@ and cell it arrived at.
 
 from __future__ import annotations
 
+import heapq
 from collections import Counter
 from collections.abc import Hashable, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -39,6 +40,7 @@ class Tile:
     stood: bool = False
     entered: set[Direction] = field(default_factory=set)
     blocked: set[Direction] = field(default_factory=set)
+    jumps: dict[Direction, Cell] = field(default_factory=dict)  # entering this way lands there
 
     def to_json(self) -> list[Any]:
         return [
@@ -46,12 +48,17 @@ class Tile:
             self.stood,
             sorted(map(list, self.entered)),
             sorted(map(list, self.blocked)),
+            sorted([*d, *cell] for d, cell in self.jumps.items()),
         ]
 
     @classmethod
     def from_json(cls, data: list[Any]) -> Tile:
         return cls(
-            data[0], data[1], {(d[0], d[1]) for d in data[2]}, {(d[0], d[1]) for d in data[3]}
+            data[0],
+            data[1],
+            {(d[0], d[1]) for d in data[2]},
+            {(d[0], d[1]) for d in data[3]},
+            {(j[0], j[1]): (j[2], j[3]) for j in (data[4] if len(data) > 4 else [])},
         )
 
 
@@ -102,6 +109,8 @@ class NavMap:
             return
         ahead.entered.add((dx, dy))  # a jump over two cells is still one entry
         to_area, to_x, to_y = after
+        if to_area == area and (to_x, to_y) != (x + dx, y + dy):
+            ahead.jumps[(dx, dy)] = (to_x, to_y)
         if to_area != area:
             self.exits[(area, x, y, (dx, dy))] = Exit(area, x, y, (dx, dy), to_area, to_x, to_y)
         self._stand(to_area, to_x, to_y)
@@ -141,6 +150,71 @@ class NavMap:
                 continue
             out[kind] = "+" if not counter["blocked"] else "x" if not counter["entered"] else "?"
         return out
+
+    def route(
+        self,
+        area: Hashable,
+        start: Cell,
+        goal: Cell,
+        costs: Mapping[str, int],
+    ) -> list[Direction] | None:
+        """The cheapest route (Dijkstra) on what has been learned, as directions to press. Searches the
+        known part of the area plus a margin of 2. None when there is no route."""
+        tiles = self.areas.get(area, {})
+        points = [*tiles, start, goal]
+        lo_x = min(p[0] for p in points) - 2
+        hi_x = max(p[0] for p in points) + 2
+        lo_y = min(p[1] for p in points) - 2
+        hi_y = max(p[1] for p in points) + 2
+        directions = sorted(set(self.moves.values()))
+        counts = self.kind_counts()
+        guesses = self.guesses()
+
+        def enter(cell: Cell, d: Direction) -> tuple[int, Cell]:
+            tile = tiles.get(cell)
+            if tile is None or tile.kind is None:
+                return costs["unknown"], cell
+            land = tile.jumps.get(d, cell)
+            if d in tile.blocked:
+                return costs["blocked_edge"], land
+            if tile.stood or d in tile.entered:
+                return costs["stood"], land
+            own = counts.get((tile.kind, d), Counter())
+            if own["entered"] + own["blocked"] >= self.min_evidence:
+                mark = "+" if not own["blocked"] else "x" if not own["entered"] else "?"
+            else:
+                mark = guesses.get(tile.kind, "?")
+            if tile.blocked and mark != "+":
+                mark = "x"  # blocked from another side, never entered
+            return {"+": costs["enterable"], "x": costs["blocking"]}.get(
+                mark, costs["unknown"]
+            ), land
+
+        best = {start: 0}
+        came: dict[Cell, tuple[Cell, Direction]] = {}
+        # Dijkstra: a jump covers two cells in one step, so distance is no safe lower bound.
+        queue = [(0, start)]
+        while queue:
+            cost, cell = heapq.heappop(queue)
+            if cell == goal:
+                path: list[Direction] = []
+                while cell != start:
+                    cell, d = came[cell]
+                    path.append(d)
+                return path[::-1]
+            if cost > best.get(cell, cost):
+                continue
+            for d in directions:
+                ahead = (cell[0] + d[0], cell[1] + d[1])
+                if not (lo_x <= ahead[0] <= hi_x and lo_y <= ahead[1] <= hi_y):
+                    continue
+                step, land = enter(ahead, d)
+                total = cost + step
+                if total < best.get(land, total + 1):
+                    best[land] = total
+                    came[land] = (cell, d)
+                    heapq.heappush(queue, (total, land))
+        return None
 
     def symbol(self, area: Hashable, x: int, y: int, guesses: Mapping[str, str]) -> str:
         tile = self.areas.get(area, {}).get((x, y))

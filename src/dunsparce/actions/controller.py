@@ -35,6 +35,9 @@ class ControllerActions:
     busy, it first lets up to `busy_grace_frames` frames pass for walking to resume, so a
     move that takes longer than one press (a jump) is not mistaken for an interruption.
     `report_presses` tells the agent what each press did. Both need the game's `nav`.
+
+    `walk = true` adds `walk(buttons)`: up to `max_walk` presses, always closed-loop. It is
+    what a routing aid emits (for example the LLM agent's `move_to`); it needs `nav` too.
     """
 
     id = "controller"
@@ -50,6 +53,8 @@ class ControllerActions:
         stop_on_blocked: bool = False,
         report_presses: bool = False,
         busy_grace_frames: int = 30,
+        walk: bool = False,
+        max_walk: int = 30,
         nav: NavReader | None = None,
     ) -> None:
         if max_sequence < 1:
@@ -69,6 +74,12 @@ class ControllerActions:
                 "stop_on_blocked and report_presses need the navigation capability, which "
                 "this game does not offer"
             )
+        if walk and nav is None:
+            raise ValueError("walk needs the navigation capability, which this game does not offer")
+        if max_walk < 1:
+            raise ValueError("max_walk must be at least 1")
+        self.walk = walk
+        self.max_walk = max_walk
         if busy_grace_frames < 0:
             raise ValueError("busy_grace_frames must not be negative")
         self.stop_on_blocked = stop_on_blocked
@@ -90,6 +101,9 @@ class ControllerActions:
             out["report_presses"] = self.report_presses
             if self.stop_on_blocked:
                 out["busy_grace_frames"] = self.busy_grace_frames
+        if self.walk:
+            out["walk"] = {"max_walk": self.max_walk, "closed_loop": True}
+            out.setdefault("busy_grace_frames", self.busy_grace_frames)
         return out
 
     def _settle_note(self) -> str:
@@ -109,6 +123,33 @@ class ControllerActions:
         )
 
     def specs(self) -> Sequence[ActionSpec]:
+        return (*self._base_specs(), *([self._walk_spec()] if self.walk else []))
+
+    def _walk_spec(self) -> ActionSpec:
+        return ActionSpec(
+            name="walk",
+            description=(
+                f"Walk by pressing up to {self.max_walk} direction buttons, one after another. "
+                "The walk stops early at a move that is blocked, when you enter a different "
+                "area, or when walking is interrupted." + self._settle_note()
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "buttons": {
+                        "type": "array",
+                        "items": {"type": "string", "enum": list(self.buttons)},
+                        "minItems": 1,
+                        "maxItems": self.max_walk,
+                    }
+                },
+                "required": ["buttons"],
+                "additionalProperties": False,
+            },
+            level="sequence",
+        )
+
+    def _base_specs(self) -> Sequence[ActionSpec]:
         return (
             ActionSpec(
                 name="press_buttons",
@@ -153,14 +194,16 @@ class ControllerActions:
 
     def validate(self, action: Action) -> str | None:
         args = dict(action.args)
-        if action.name == "press_buttons":
+        if action.name == "press_buttons" or (action.name == "walk" and self.walk):
+            name = action.name
+            limit = self.max_sequence if name == "press_buttons" else self.max_walk
             if set(args) != {"buttons"}:
-                return f"press_buttons takes exactly one argument, 'buttons'; got {sorted(args)}"
+                return f"{name} takes exactly one argument, 'buttons'; got {sorted(args)}"
             buttons = args["buttons"]
             if not isinstance(buttons, list) or not buttons:
                 return "buttons must be a non-empty list"
-            if len(buttons) > self.max_sequence:
-                return f"at most {self.max_sequence} buttons per action; got {len(buttons)}"
+            if len(buttons) > limit:
+                return f"at most {limit} buttons per action; got {len(buttons)}"
             bad = [b for b in buttons if b not in self.buttons]
             if bad:
                 return f"unknown buttons {bad}; valid buttons: {', '.join(self.buttons)}"
@@ -174,7 +217,8 @@ class ControllerActions:
             if not 1 <= frames <= MAX_WAIT_FRAMES:
                 return f"frames must be between 1 and {MAX_WAIT_FRAMES}"
             return None
-        return f"unknown action {action.name!r}; valid actions: press_buttons, wait"
+        valid = ", ".join(spec.name for spec in self.specs())
+        return f"unknown action {action.name!r}; valid actions: {valid}"
 
     def execute(self, action: Action, emu: Emulator) -> int:
         self.last_report = None
@@ -185,7 +229,8 @@ class ControllerActions:
                 self.last_report = ActionReport((), 0, None, self.report_presses)
         else:
             buttons = list(action.args["buttons"])
-            total = self._press_sequence(buttons, emu, self.stop_on_blocked)
+            closed_loop = self.stop_on_blocked or action.name == "walk"
+            total = self._press_sequence(buttons, emu, closed_loop)
         return total + self._settle(emu)
 
     def _press_sequence(self, buttons: list[str], emu: Emulator, closed_loop: bool) -> int:

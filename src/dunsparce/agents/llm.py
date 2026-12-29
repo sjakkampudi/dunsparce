@@ -82,6 +82,7 @@ class Turn:
     pending_calls: list[m.ToolCallPart] = field(default_factory=list)  # answered next turn
     action_call_id: str | None = None
     images_dropped: bool = False  # its screenshot has been replaced by a text stub
+    walk: dict[str, Any] | None = None  # the move_to behind this turn's walk action
 
 
 class LLMAgent:
@@ -139,16 +140,29 @@ class LLMAgent:
         self.requires_parts: dict[str, str] = (
             {"nav": "agent.navigation"} if self.nav_options.any else {}
         )
+        self.requires_actions: dict[str, str] = (
+            {"walk": "agent.navigation.move_to (set actions.walk = true)"}
+            if self.nav_options.move_to
+            else {}
+        )
+        # Recorded with the actions in the assistance block: what the model calls in place of
+        # the adapter's `walk`.
+        self.extra_actions: list[dict[str, str]] = (
+            [{"name": navaid.MOVE_TO, "level": "macro", "via": "walk"}]
+            if self.nav_options.move_to
+            else []
+        )
         self.navigation: dict[str, Any] | None = (  # recorded in the assistance block
             self.nav_options.assistance() if self.nav_options.any else None
         )
-        self.navmap: NavMap | None = None  # the learned map (agent.navigation.map), per run
-        if self.nav_options.map:
+        self.navmap: NavMap | None = None  # the learned map (map or move_to), per run
+        self._nav: NavState | None = None  # this turn's navigation state
+        if self.nav_options.map or self.nav_options.move_to:
             self.memory["learned_map"] = {
                 "window": [self.nav_options.map_width, self.nav_options.map_height],
                 "similarity": "exact kind",
                 "min_evidence": self.nav_options.min_evidence,
-                "shown": "newest turn only",
+                "shown": "newest turn only" if self.nav_options.map else "not shown",
             }
         self.api_retries = api_retries
         self.retry_backoff_s = retry_backoff_s
@@ -201,15 +215,29 @@ class LLMAgent:
     def setup(self, ctx: AgentContext) -> None:
         self.preflight()
         self.ctx = ctx
-        self.action_names = {spec.name for spec in ctx.actions}
-        self.tools = [_tool(spec) for spec in ctx.actions] + self._internal_tools(ctx.resources)
+        # With move_to the model routes through it; the adapter's walk is not offered directly.
+        hidden = {"walk"} if self.nav_options.move_to else set()
+        offered = [spec for spec in ctx.actions if spec.name not in hidden]
+        self.action_names = {spec.name for spec in offered}
+        self.max_walk = next(
+            (
+                s.parameters["properties"]["buttons"]["maxItems"]
+                for s in ctx.actions
+                if s.name == "walk"
+            ),
+            0,
+        )
+        self.tools = [_tool(spec) for spec in offered]
+        if self.nav_options.move_to:
+            self.tools.append(ToolDefinition(**navaid.move_to_tool()))
+        self.tools += self._internal_tools(ctx.resources)
         self.system_prompt = self._system_prompt(ctx)
         self.notes = dict.fromkeys(self.sections, "")
         self.notes_updated_turn = 0
         self.turns = []
         self.step = 0
         self.exchanges_path = ctx.workdir / "exchanges.jsonl"
-        if self.nav_options.map:
+        if self.nav_options.map or self.nav_options.move_to:
             self.navmap = NavMap(self.nav_options.min_evidence)
         self._committed = self._serialize()
 
@@ -229,7 +257,7 @@ class LLMAgent:
         self.identity.update(data.get("identity", {}))
         if self._stub_position is not None and data.get("stub_position") is not None:
             self._stub_position["next"] = data["stub_position"]
-        if self.nav_options.map:
+        if self.navmap is not None or self.nav_options.map or self.nav_options.move_to:
             self.navmap = NavMap.from_json(data["navmap"])
         self.turns = [
             Turn(
@@ -242,6 +270,7 @@ class LLMAgent:
                 ],
                 action_call_id=t["action_call_id"],
                 images_dropped=t["images_dropped"],
+                walk=t.get("walk"),
             )
             for t in data["turns"]
         ]
@@ -275,6 +304,7 @@ class LLMAgent:
                         ],
                         "action_call_id": turn.action_call_id,
                         "images_dropped": turn.images_dropped,
+                        **({} if turn.walk is None else {"walk": turn.walk}),
                     }
                     for turn in self.turns
                 ],
@@ -305,6 +335,8 @@ class LLMAgent:
             parts.append(navaid.POSITION_INSTRUCTIONS)
         if self.nav_options.map:
             parts.append(navaid.MAP_INSTRUCTIONS)
+        if self.nav_options.move_to:
+            parts.append(navaid.MOVE_TO_INSTRUCTIONS)
         catalog: ResourceCatalog = ctx.resources
         for resource in catalog.pinned:
             parts.append(f"## Reference: {resource.title} ({resource.id})\n\n{resource.body}")
@@ -398,7 +430,42 @@ class LLMAgent:
                 info.setdefault("reasoning", "")
                 info["reasoning"] += reasoning
             calls = [p for p in response.parts if isinstance(p, m.ToolCallPart)]
-            action_calls = [c for c in calls if c.tool_name in self.action_names]
+            action_calls = [
+                c
+                for c in calls
+                if c.tool_name in self.action_names
+                or (c.tool_name == navaid.MOVE_TO and self.nav_options.move_to)
+            ]
+            if action_calls and action_calls[0].tool_name == navaid.MOVE_TO:
+                walk, problem = self._plan_walk(action_calls[0], info)
+                if walk is None:
+                    # No route: answer without acting, so the model can choose again.
+                    if internal_left > 0:
+                        internal_left -= 1
+                        returns = [
+                            m.ToolReturnPart(
+                                tool_name=c.tool_name,
+                                content=problem
+                                if c is action_calls[0]
+                                else "Not run: only one action is taken per turn.",
+                                tool_call_id=c.tool_call_id,
+                            )
+                            for c in calls
+                        ]
+                        turn.messages.append(m.ModelRequest(parts=returns))
+                        continue
+                    info["malformed"] = problem
+                    turn.pending_calls = calls
+                    turn.action_call_id = action_calls[0].tool_call_id
+                    return self._decision(Action("(no action)", {}), thoughts, usage, info)
+                turn.pending_calls = calls
+                turn.action_call_id = action_calls[0].tool_call_id
+                turn.walk = walk
+                ignored = [c.tool_name for c in calls if c is not action_calls[0]]
+                if ignored:
+                    info["ignored_calls"] = ignored
+                action = Action("walk", {"buttons": walk["buttons"]})
+                return self._decision(action, thoughts, usage, info)
 
             if action_calls:
                 chosen = action_calls[0]
@@ -477,7 +544,7 @@ class LLMAgent:
         if previous is not None:
             for call in previous.pending_calls:
                 if call.tool_call_id == previous.action_call_id:
-                    content = self._action_result(obs)
+                    content = self._action_result(obs, previous.walk)
                 else:
                     content = "Not run: only one action is taken per turn."
                 parts.append(
@@ -502,13 +569,14 @@ class LLMAgent:
                 f"learned something about this area, call {UPDATE_NOTES} now."
             )
         nav = _nav_state(obs)
+        self._nav = nav
         self._shown_navigation = {}
         if nav is not None and self.nav_options.position:
             self._shown_navigation["position"] = position_line(nav)
             content.append(f"Your position: {position_line(nav)}")
         if self.navmap is not None:
             self.navmap.update(nav, obs.last_action_report)
-            if nav is not None:
+            if nav is not None and self.nav_options.map:
                 text = self.navmap.render(
                     nav, self.nav_options.map_width, self.nav_options.map_height
                 )
@@ -527,10 +595,15 @@ class LLMAgent:
         parts.append(m.UserPromptPart(content=content))
         return m.ModelRequest(parts=parts)
 
-    def _action_result(self, obs: Observation) -> str:
+    def _action_result(self, obs: Observation, walk: Mapping[str, Any] | None = None) -> str:
         if obs.last_action_error:
             return f"Rejected: {obs.last_action_error}"
         report = obs.last_action_report
+        if walk is not None:
+            text = navaid.walk_result(walk, _nav_state(obs), report)
+            if report is not None and report.show:
+                text = f"{report.describe()} {text}"
+            return f"{text} The screen below shows the result."
         if report is not None and report.show:
             return f"{report.describe()} The screen below shows the result."
         return "Done. The screen below shows the result."
@@ -587,6 +660,49 @@ class LLMAgent:
         return m.ToolReturnPart(
             tool_name=call.tool_name, content=content, tool_call_id=call.tool_call_id
         )
+
+    def _plan_walk(
+        self, call: m.ToolCallPart, info: dict[str, Any]
+    ) -> tuple[dict[str, Any] | None, str]:
+        """Route a move_to on the learned map. Returns the walk, or None and why not."""
+        args = _args(call)
+        record: dict[str, Any] = {"tool": navaid.MOVE_TO, "args": args}
+        info["move_to"] = record
+        x, y = args.get("x"), args.get("y")
+        nav = self._nav
+        if set(args) != {"x", "y"} or not all(
+            isinstance(v, int) and not isinstance(v, bool) for v in (x, y)
+        ):
+            problem = "Not run: move_to takes two integers, x and y."
+        elif nav is None or self.navmap is None or not nav.free:
+            problem = (
+                "Not run: you cannot walk right now (text, a menu, a battle or a scripted "
+                "scene). Use press_buttons."
+            )
+        elif (x, y) == (nav.x, nav.y):
+            problem = f"Not run: you are already at x={x}, y={y}."
+        else:
+            path = self.navmap.route(nav.area, (nav.x, nav.y), (x, y), self.nav_options.costs)
+            if path is None:
+                problem = (
+                    f"Not run: no route to x={x}, y={y} is known in this area. Choose another "
+                    "destination, or use press_buttons."
+                )
+            else:
+                buttons = navaid.buttons_for(path, nav.moves)
+                cut = len(buttons) > self.max_walk
+                walk = {
+                    "area": nav.area,
+                    "from": [nav.x, nav.y],
+                    "target": [x, y],
+                    "buttons": buttons[: self.max_walk],
+                    "route_length": len(buttons),
+                    "cut": cut,
+                }
+                record["walk"] = dict(walk)
+                return walk, ""
+        record["error"] = problem
+        return None, problem
 
     # -- context management ---------------------------------------------------------------------
 

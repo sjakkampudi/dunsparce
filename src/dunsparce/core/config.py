@@ -257,7 +257,8 @@ class Assembly:
             "resources": self.resources.records(),
             "assistance": {
                 "observation": parts,
-                "actions": [{"name": s.name, "level": s.level} for s in specs],
+                "actions": [{"name": s.name, "level": s.level} for s in specs]
+                + [dict(a) for a in getattr(self.agent, "extra_actions", ()) or ()],
                 "action_timing": dict(getattr(self.actions, "assistance", {}) or {}),
                 "goal": self.scenario.goal,
                 "resources": [

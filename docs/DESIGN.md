@@ -1005,6 +1005,21 @@ Small refinements to the sketches above, each with the reason. None changes a bo
   prefix then ends one turn earlier). The map is in the agent's checkpoint under `navmap`
   (absent when the switch is off), and under `assistance.memory.learned_map`. The viewer
   shows it unwrapped.
+- **Routing with `move_to` (N6).** The controller offers `walk(buttons)` when
+  `actions.walk = true` (up to `actions.max_walk`, default 30; always closed-loop; level
+  `sequence`; needs `nav`). With `agent.navigation.move_to = true` the agent declares
+  `requires_actions = {"walk": ...}`, hides `walk` from the model and offers
+  `move_to(x, y)` in its place. It routes with Dijkstra (`NavMap.route`) over the known
+  part of the area plus a margin of 2, with the configured costs; an edge that blocked when
+  tried costs `blocked_edge` (1000), so it is used only when nothing else is left. The map
+  also learns where a move that went further than one cell landed (a jump), so a route down a
+  ledge is one press. The decision's action is the `walk`, so replay needs no map; the
+  planned route is in the step's `info.move_to` and the turn's checkpoint. No route, the
+  current cell, or not free: the tool answers without acting (an internal call), and the
+  model chooses again. The next turn says where the walk ended and why: arrived, blocked at a
+  cell, area changed, interrupted, or cut at `max_walk`. `move_to` is recorded in
+  `assistance.actions` with level `macro` and `via: walk` (agents may add such entries as
+  `extra_actions`). The map is learned when either `map` or `move_to` is on.
 - Ruff excludes Markdown (M0): current ruff formats Python inside Markdown code blocks and
   would rewrite these sketches.
 

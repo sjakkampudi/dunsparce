@@ -24,7 +24,12 @@ Written 29 Dec 2026 for an implementing agent. It follows `docs/reports/2026-12-
 - N5: built and committed. Agent's check: the Red stub run with the map on records the
   Pallet-to-Route-1 exit at the right cells and the map renders sensibly; gate and `-m rom`
   green. Paid batch: `--label nav-map` (N4's `--set`s plus `--set agent.navigation.map=true`).
-- N6 and N7: not started.
+- N6: built and committed. Agent's check: `experiments/red_viridian_move_to_stub.toml` (all
+  aids on) is blocked twice by buildings, then routes around them to the north edge of Pallet
+  Town in four `move_to` calls and walks onto Route 1; replay verifies all 6 steps. Gate and
+  `-m rom` green. Paid batch: `--label nav-route` (N5's `--set`s plus
+  `--set actions.walk=true --set agent.navigation.move_to=true`).
+- N7: not started; its batches are paid and wait for the operator.
 
 ## Goal
 
