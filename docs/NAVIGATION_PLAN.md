@@ -31,7 +31,10 @@ Written 29 Dec 2026 for an implementing agent. It follows `docs/reports/2026-12-
   `--set actions.walk=true --set agent.navigation.move_to=true`).
 - 29 Dec 2026, the operator: notes are off by default (`agent.notes = false`), so every rung
   of N7 runs without notes and the extra batch tests notes on instead.
-- N7: not started; its batches are paid and wait for the operator.
+- N7: run on 29 and 30 Dec as five 200-step batches on `pokemon_red/brock` (R1 to R5,
+  25 runs, $2.96), against the notes study's no-notes group as baseline; the notes-on batch
+  was not run. Findings and open problems are in
+  `docs/reports/2026-12-29-navigation-study.md`. No code was changed.
 
 ## Goal
 
