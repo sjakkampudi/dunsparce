@@ -1,7 +1,8 @@
 """Pokémon Red's side of the navigation contract (`dunsparce.core.navigation`).
 
 Localization only: the map id as the area, the player's tile coordinates and facing, and
-whether a direction press would be a walking move. Visible cells are a re-encoding of the
+whether a direction press would be a walking move. A press that only turns the player was
+blocked: Red does not turn in place while the way is clear. Visible cells are a re-encoding of the
 background picture: a walking tile is 2x2 of the 8x8 tiles in `wTileMap` (which holds no
 sprites or animation frames), and its kind is the tileset id plus those four tile ids,
 hashed to a short key. No meaning is attached to a kind; nothing here says what can be
@@ -69,4 +70,7 @@ def nav(emu: MemoryReader) -> NavState:
         free=free,
         cells=cells(emu, x, y) if free else (),
         moves=MOVES,
+        # A press steps unless something is in the way; then it only turns the player to
+        # face it, with a bump. So a turn without a step is a block.
+        turns_in_place=False,
     )

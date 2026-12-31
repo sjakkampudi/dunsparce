@@ -261,6 +261,11 @@ class Assembly:
                 + [dict(a) for a in getattr(self.agent, "extra_actions", ()) or ()],
                 "action_timing": dict(getattr(self.actions, "assistance", {}) or {}),
                 "goal": self.scenario.goal,
+                **(
+                    {"briefing": self.scenario.briefing}
+                    if getattr(self.agent, "briefing_enabled", False)
+                    else {}
+                ),
                 "resources": [
                     {k: r[k] for k in ("id", "kind", "scope", "selection")}
                     for r in self.resources.records()
@@ -413,6 +418,8 @@ def assemble(
                     problems.append(
                         f"{why} needs the {action!r} action, which the actions do not offer"
                     )
+        if getattr(agent, "briefing_enabled", False) and not scenario.briefing:
+            problems.append(f"agent.briefing is on, but scenario {scenario.id!r} has no briefing")
         for observer in observers:
             for name, spec in observer.parts.items():
                 if spec.kind not in agent.accepts:

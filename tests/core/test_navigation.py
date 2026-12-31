@@ -60,7 +60,7 @@ def test_moves_walls_turns_ledge_and_door() -> None:
     assert game.nav(emu).position == (0, 2, 4)
     assert press(controller, emu, "DOWN") == ["moved"]
     assert game.nav(emu).position == (0, 2, 6)
-    assert press(controller, emu, "UP", "UP") == ["turned", "blocked"]
+    assert press(controller, emu, "UP", "UP") == ["blocked", "blocked"]  # a turn, then a bump
     assert press(controller, emu, *["RIGHT"] * 3, "DOWN") == ["moved"] * 4
     assert game.nav(emu).area == 1
     assert controller.last_report.presses[-1].after == (1, 3, 3)
@@ -68,9 +68,9 @@ def test_moves_walls_turns_ledge_and_door() -> None:
 
 def test_text_box_presses_have_no_outcome() -> None:
     emu, game, controller = grid()
-    # To (6, 1), then face the sign below it: a turn, since the sign cannot be entered.
+    # To (6, 1), then face the sign below it: only a turn, so a block.
     outcomes = press(controller, emu, "UP", *["RIGHT"] * 4, "DOWN")
-    assert outcomes == ["moved"] * 5 + ["turned"]
+    assert outcomes == ["moved"] * 5 + ["blocked"]
     # A opens the text; the player cannot walk until A closes it.
     assert press(controller, emu, "A", "LEFT", "A", "LEFT") == [None, None, None, "moved"]
     assert game.nav(emu).position == (0, 5, 1)
@@ -114,6 +114,12 @@ def state(x: int, y: int, facing=(0, 1), free: bool = True, area: int = 0) -> Na
 def test_classify() -> None:
     assert classify("UP", state(1, 1), state(1, 0)).outcome == "moved"
     assert classify("UP", state(1, 1), state(1, 1, facing=(0, -1))).outcome == "turned"
+    # In a game that does not turn in place, a turn without a step was a block.
+    still = NavState(0, 1, 1, (0, 1), True, moves={"UP": (0, -1)}, turns_in_place=False)
+    turned = NavState(0, 1, 1, (0, -1), True, moves={"UP": (0, -1)}, turns_in_place=False)
+    assert classify("UP", still, turned).outcome == "blocked"
+    assert NavState.from_json(still.to_json()) == still
+    assert "turns_in_place" not in state(1, 1).to_json()  # unchanged when the default
     assert classify("UP", state(1, 1), state(1, 1)).outcome == "blocked"
     assert classify("UP", state(1, 1), state(1, 1, area=2)).outcome == "moved"
     assert classify("UP", state(1, 1, free=False), state(1, 1)).outcome is None
@@ -166,16 +172,18 @@ def test_scripted_run_reports_presses_and_counts(
     run = load_run(latest(workdir))
     assert run.manifest["stop_reason"] == "success"
     nav = run.manifest["totals"]["navigation"]
+    # The turn into the ledge while climbing back counts as a block: the grid world, like
+    # Red, does not turn in place while the way is clear.
     assert (nav["blocked"], nav["repeats_within_action"], nav["repeats_across_decisions"]) == (
-        2,
+        3,
         1,
         0,
     )
-    assert nav["turned"] == 1
+    assert nav["turned"] == 0
     first = run.steps[0]["presses"]
     assert [p["outcome"] for p in first] == ["moved", "blocked", "blocked"]
     assert first[0] == {"button": "UP", "outcome": "moved", "before": [0, 2, 2], "after": [0, 2, 1]}
-    assert "navigation: 2 blocked presses" in capsys.readouterr().out
+    assert "navigation: 3 blocked presses" in capsys.readouterr().out
     assert main(["replay", str(run.path)]) == 0
 
 

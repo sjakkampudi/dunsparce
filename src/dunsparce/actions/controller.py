@@ -30,7 +30,7 @@ class ControllerActions:
     changes nothing the game does.
 
     `stop_on_blocked` makes `press_buttons` closed-loop: the sequence ends at the first move
-    button pressed while free that neither moved nor turned the player, and when the area
+    button pressed while free that was blocked (see `classify`), and when the area
     changes or walking stops (text, a menu, a battle). After a press that leaves the player
     busy, it first lets up to `busy_grace_frames` frames pass for walking to resume, so a
     move that takes longer than one press (a jump) is not mistaken for an interruption.

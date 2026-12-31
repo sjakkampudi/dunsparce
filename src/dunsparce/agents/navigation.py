@@ -17,7 +17,8 @@ from typing import Any
 from dunsparce.core.navigation import ActionReport, Direction, NavState
 
 FEATURES = ("position", "map", "move_to")
-DEFAULT_COSTS = {"stood": 1, "enterable": 2, "unknown": 5, "blocking": 25, "blocked_edge": 1000}
+# Route costs per cell: one already walked, or one only guessed walkable. Routes use no other.
+DEFAULT_COSTS = {"stood": 1, "enterable": 2}
 DEFAULT_MAP_SIZE = (21, 17)
 DEFAULT_MIN_EVIDENCE = 2  # tried cells of a kind before the map guesses about untried ones
 
@@ -104,12 +105,13 @@ MAP_INSTRUCTIONS = (
 MOVE_TO = "move_to"
 MOVE_TO_INSTRUCTIONS = (
     "You can walk with move_to(x, y): it walks to that cell of the area you are in, along the "
-    "cheapest route on your map, preferring cells you have stood on and avoiding cells that "
-    "blocked you. Choose the destination yourself: an exit, an unexplored cell at the edge of "
-    "the map, or a cell you can see on the screen. The walk stops early if something blocks "
-    "it, the area changes, or walking is interrupted, and the map learns from it; call "
-    "move_to again to try another way. Use press_buttons for everything that is not walking: "
-    "talking, menus, text and battles."
+    "shortest route on your map that uses only cells you have walked on or that look like "
+    "cells you have walked on (marked . or +). Choose the destination yourself: an exit, a "
+    "cell at the edge of where you have been, or a cell you can see on the screen. If no such "
+    "route is known, move_to says so; walk into unknown ground with press_buttons. The walk "
+    "stops early if something blocks it, the area changes, or walking is interrupted, and the "
+    "map learns from it; call move_to again to try another way. Use press_buttons for "
+    "everything that is not walking: talking, menus, text and battles."
 )
 
 

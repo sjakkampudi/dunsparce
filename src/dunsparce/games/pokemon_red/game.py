@@ -56,6 +56,12 @@ class PokemonRed:
     def scenarios(self) -> Mapping[str, Scenario]:
         bedroom = StateFile(Path("states/pokemon_red/bedroom.state"))
         brock_goal = "Win the Boulder Badge from Brock, the Gym Leader of Pewter City."
+        # What a player knows from the box, the manual and the opening the state skips.
+        at_home = (
+            "A new game has just begun. You are in your bedroom, upstairs in your family's "
+            "house in Pallet Town, the small town where you live. Pewter City is a different "
+            "town; you do not start there."
+        )
         return {
             "pokemon_red/exit_house": Scenario(
                 id="pokemon_red/exit_house",
@@ -68,6 +74,7 @@ class PokemonRed:
                 ],
                 success="pallet_town",
                 default_limits={"steps": 100},
+                briefing=at_home,
             ),
             "pokemon_red/brock": Scenario(
                 id="pokemon_red/brock",
@@ -90,6 +97,7 @@ class PokemonRed:
                 ],
                 success="boulder_badge",
                 default_limits={"steps": 3000},
+                briefing=at_home,
             ),
             # Navigation only: the starter and the rival battle are behind, Route 1 is ahead.
             # The goal is Brock's, as a player would be told; success is Viridian City.
@@ -104,5 +112,10 @@ class PokemonRed:
                 ],
                 success="viridian_city",
                 default_limits={"steps": 200},
+                briefing=(
+                    "You have your first Pokémon, from Professor Oak, and have just come out "
+                    "of his lab in Pallet Town, the small town where you live. Pewter City is a "
+                    "different town."
+                ),
             ),
         }

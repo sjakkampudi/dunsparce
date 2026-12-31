@@ -38,6 +38,10 @@ class NavState:
     free: bool  # a direction press now would be a walking move
     cells: Sequence[NavCell] = ()  # visible cells; empty when not free
     moves: Mapping[str, Direction] = field(default_factory=dict)  # button -> direction
+    # Whether a direction press can turn the player on the spot while the way ahead is clear.
+    # When False, as in games where a press always steps unless something is in the way, a
+    # press that changes only the facing ran into something and is classified as blocked.
+    turns_in_place: bool = True
 
     @property
     def position(self) -> tuple[Hashable, int, int]:
@@ -53,6 +57,7 @@ class NavState:
             "free": self.free,
             "cells": [[c.x, c.y, c.kind, *c.rect] for c in self.cells],
             "moves": {button: list(d) for button, d in self.moves.items()},
+            **({} if self.turns_in_place else {"turns_in_place": False}),
         }
 
     @classmethod
@@ -65,6 +70,7 @@ class NavState:
             free=data["free"],
             cells=tuple(NavCell(c[0], c[1], c[2], (c[3], c[4], c[5], c[6])) for c in data["cells"]),
             moves={button: (d[0], d[1]) for button, d in data["moves"].items()},
+            turns_in_place=data.get("turns_in_place", True),
         )
 
 
@@ -122,8 +128,9 @@ class PressRecord:
 
 
 def classify(button: str, before: NavState | None, after: NavState | None) -> PressRecord:
-    """What a press did: moved (position or area changed), turned (only the facing changed)
-    or blocked (neither). No outcome when the press was not a walking move."""
+    """What a press did: moved (position or area changed), turned (only the facing changed,
+    in a game that turns in place) or blocked (neither, or only the facing in a game that does
+    not). No outcome when the press was not a walking move."""
     if before is None or after is None or not before.free or button not in before.moves:
         return PressRecord(
             button,
@@ -133,7 +140,7 @@ def classify(button: str, before: NavState | None, after: NavState | None) -> Pr
         )
     if after.position != before.position:
         outcome: Outcome = "moved"
-    elif after.facing != before.facing:
+    elif after.facing != before.facing and before.turns_in_place:
         outcome = "turned"
     else:
         outcome = "blocked"
@@ -184,7 +191,7 @@ class ActionReport:
             elif press.outcome == "turned":
                 words.append(f"{press.button} turned without moving")
             elif press.outcome == "blocked":
-                words.append(f"{press.button} blocked (nothing happened)")
+                words.append(f"{press.button} blocked (did not move)")
             else:
                 words.append(f"{press.button} pressed")
         text = "What each press did: " + ", ".join(words) + "."

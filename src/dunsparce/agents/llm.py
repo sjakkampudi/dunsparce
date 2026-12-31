@@ -100,6 +100,7 @@ class LLMAgent:
         notes_nudge_turns: int = 0,
         notes_sections: Mapping[str, Mapping[str, str]] | None = None,
         notes: bool = False,
+        briefing: bool = False,
         api_retries: int = 2,
         retry_backoff_s: float = 2.0,
         stub: Mapping[str, Any] | None = None,
@@ -120,6 +121,9 @@ class LLMAgent:
         # notes = false makes the other notes options inert, so one experiment file can be run
         # with notes on and off by --set; assistance.memory records "none".
         self.notes_enabled = notes
+        # Show the scenario's briefing after the goal: what a player knows at the start that
+        # the screen does not show. Assembly refuses it for a scenario without one.
+        self.briefing_enabled = briefing
         self.notes_max_chars = notes_max_chars  # per section
         self.notes_nudge_turns = notes_nudge_turns  # 0: never remind
         self.sections = _sections(
@@ -324,6 +328,8 @@ class LLMAgent:
             ),
             f"Your goal: {ctx.goal}",
         ]
+        if self.briefing_enabled and ctx.briefing:
+            parts.append(f"Where you start: {ctx.briefing}")
         if self.explain:
             parts.append(
                 "Before each action tool call, write one or two short sentences: what you see "

@@ -210,6 +210,7 @@ class GridGame:
             free=free,
             cells=tuple(cells),
             moves=MOVES,
+            turns_in_place=False,  # it only turns when the way is blocked
         )
 
     def state_recipes(self) -> Mapping[str, StateRecipe]:
@@ -225,5 +226,6 @@ class GridGame:
                 milestones=[Milestone("inside", lambda s: s["area"] == 1)],
                 success="inside",
                 default_limits={"steps": 50},
+                briefing="You start in the larger of two rooms.",
             )
         }

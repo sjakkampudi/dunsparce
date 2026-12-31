@@ -219,6 +219,7 @@ class Runner:
         )
         ctx = AgentContext(
             goal=self.scenario.goal,
+            briefing=self.scenario.briefing,
             actions=env.actions.specs(),
             observation_parts=env.part_specs(),
             seed=self.seed,

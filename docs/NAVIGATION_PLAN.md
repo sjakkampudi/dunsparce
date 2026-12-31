@@ -35,6 +35,12 @@ Written 29 Dec 2026 for an implementing agent. It follows `docs/reports/2026-12-
   25 runs, $2.96), against the notes study's no-notes group as baseline; the notes-on batch
   was not run. Findings and open problems are in
   `docs/reports/2026-12-29-navigation-study.md`. No code was changed.
+- 30 Dec 2026, after the study (DESIGN §15): a turn without a step is a block in Red;
+  `move_to` routes only over cells known or guessed walkable; the scenario briefing
+  (`agent.briefing`); the controls reference corrected. Agent's check: gate and `-m rom`
+  green; `experiments/red_viridian_move_to_stub.toml` walks four steps by hand, then three
+  `move_to` hops to the north edge of Pallet Town and onto Route 1 with no blocks; replay
+  verifies all 6 steps. Next: paid batches R3 and R5 with the fixes, and R5 with notes.
 
 ## Goal
 

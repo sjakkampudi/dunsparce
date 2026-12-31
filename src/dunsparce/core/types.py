@@ -100,6 +100,7 @@ class AgentContext:
     seed: int
     workdir: Path
     resources: ResourceCatalog = field(default_factory=ResourceCatalog)
+    briefing: str = ""  # the scenario's; for agents that show it
 
 
 @dataclass(frozen=True)
@@ -159,6 +160,10 @@ class Scenario:
     milestones: Sequence[Milestone]
     success: str  # name of the milestone that ends the run
     default_limits: Mapping[str, Any] = field(default_factory=dict)
+    # What a human player knows at the start that the screen does not show: from the part of
+    # the game the start state skipped, the box and the manual. Shown to an agent only when
+    # it asks (the LLM agent's `briefing = true`), and then recorded in the assistance block.
+    briefing: str = ""
 
 
 @dataclass(frozen=True)

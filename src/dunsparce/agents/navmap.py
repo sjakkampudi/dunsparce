@@ -8,7 +8,12 @@ counted per kind and direction over every area, from the cells' own marks. Stand
 clears its blocked marks, so something that was only in the way for a while stops counting.
 
 Exits: a press that changes the area records the cell and direction it left from and the area
-and cell it arrived at.
+and cell it arrived at. The cell ahead is not marked as entered: past an exit mat it is the
+blank edge of the room, and marking it would make that look walkable.
+
+Routes use only cells known or guessed to be walkable: stood on, entered from that side, or
+untried but of a kind only ever entered. Untried cells of unclear kind, and cells never seen,
+are never on a route; the goal itself may be any cell seen and not known to block.
 """
 
 from __future__ import annotations
@@ -107,12 +112,13 @@ class NavMap:
         if outcome == "blocked":
             ahead.blocked.add((dx, dy))
             return
-        ahead.entered.add((dx, dy))  # a jump over two cells is still one entry
         to_area, to_x, to_y = after
-        if to_area == area and (to_x, to_y) != (x + dx, y + dy):
-            ahead.jumps[(dx, dy)] = (to_x, to_y)
         if to_area != area:
             self.exits[(area, x, y, (dx, dy))] = Exit(area, x, y, (dx, dy), to_area, to_x, to_y)
+        else:
+            ahead.entered.add((dx, dy))  # a jump over two cells is still one entry
+            if (to_x, to_y) != (x + dx, y + dy):
+                ahead.jumps[(dx, dy)] = (to_x, to_y)
         self._stand(to_area, to_x, to_y)
 
     def _stand(self, area: Hashable, x: int, y: int) -> None:
@@ -158,27 +164,25 @@ class NavMap:
         goal: Cell,
         costs: Mapping[str, int],
     ) -> list[Direction] | None:
-        """The cheapest route (Dijkstra) on what has been learned, as directions to press. Searches the
-        known part of the area plus a margin of 2. None when there is no route."""
+        """The cheapest route (Dijkstra) over cells known or guessed to be walkable, as
+        directions to press. None when there is no such route."""
         tiles = self.areas.get(area, {})
-        points = [*tiles, start, goal]
-        lo_x = min(p[0] for p in points) - 2
-        hi_x = max(p[0] for p in points) + 2
-        lo_y = min(p[1] for p in points) - 2
-        hi_y = max(p[1] for p in points) + 2
         directions = sorted(set(self.moves.values()))
         counts = self.kind_counts()
         guesses = self.guesses()
 
-        def enter(cell: Cell, d: Direction) -> tuple[int, Cell]:
+        def enter(cell: Cell, d: Direction) -> tuple[int, Cell] | None:
+            """Cost and landing cell of entering `cell` going `d`; None if not walkable."""
             tile = tiles.get(cell)
-            if tile is None or tile.kind is None:
-                return costs["unknown"], cell
+            if tile is None or d in tile.blocked:
+                return None
             land = tile.jumps.get(d, cell)
-            if d in tile.blocked:
-                return costs["blocked_edge"], land
-            if tile.stood or d in tile.entered:
+            if tile.stood or d in tile.entered:  # walked, even if never seen on a screenshot
                 return costs["stood"], land
+            if tile.kind is None:
+                return None
+            if cell == goal:
+                return costs["enterable"], land  # a seen destination may be tried
             own = counts.get((tile.kind, d), Counter())
             if own["entered"] + own["blocked"] >= self.min_evidence:
                 mark = "+" if not own["blocked"] else "x" if not own["entered"] else "?"
@@ -186,9 +190,7 @@ class NavMap:
                 mark = guesses.get(tile.kind, "?")
             if tile.blocked and mark != "+":
                 mark = "x"  # blocked from another side, never entered
-            return {"+": costs["enterable"], "x": costs["blocking"]}.get(
-                mark, costs["unknown"]
-            ), land
+            return (costs["enterable"], land) if mark == "+" else None
 
         best = {start: 0}
         came: dict[Cell, tuple[Cell, Direction]] = {}
@@ -205,10 +207,10 @@ class NavMap:
             if cost > best.get(cell, cost):
                 continue
             for d in directions:
-                ahead = (cell[0] + d[0], cell[1] + d[1])
-                if not (lo_x <= ahead[0] <= hi_x and lo_y <= ahead[1] <= hi_y):
+                entry = enter((cell[0] + d[0], cell[1] + d[1]), d)
+                if entry is None:
                     continue
-                step, land = enter(ahead, d)
+                step, land = entry
                 total = cost + step
                 if total < best.get(land, total + 1):
                     best[land] = total

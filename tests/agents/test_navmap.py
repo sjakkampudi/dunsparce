@@ -53,7 +53,7 @@ def test_bumps_and_moves_mark_the_cells() -> None:
     assert p.at(2, 1) == "." and p.at(2, 0) == "#"
     # One bump on a kind is not enough to guess about other cells of it.
     assert p.at(3, 0) == "?"
-    assert p.act("LEFT", "UP", "UP") == ["moved", "turned", "blocked"]
+    assert p.act("LEFT", "UP", "UP") == ["moved", "blocked", "blocked"]
     assert p.at(1, 0) == "#"
     # Two bumps on wall-looking cells: untried ones of that kind are guessed as blocking.
     assert p.at(3, 0) == "x" and p.at(0, 3) == "x"
@@ -70,7 +70,7 @@ def test_a_ledge_is_entered_one_way() -> None:
     assert p.act("DOWN") == ["moved"]
     assert GAME.nav(p.emu).y == 6
     assert p.at(2, 5) == "."  # entered, not stood on
-    assert p.act("UP", "UP") == ["turned", "blocked"]
+    assert p.act("UP", "UP") == ["blocked", "blocked"]
     assert p.at(2, 5) == "%"
 
 

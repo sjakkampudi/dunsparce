@@ -40,16 +40,18 @@ def test_stops_at_the_first_blocked_move() -> None:
     assert [p.outcome for p in report.presses] == ["moved", "blocked"]
     assert report.stopped == "blocked" and report.requested == 4
     assert report.describe() == (
-        "What each press did: UP moved, UP blocked (nothing happened). "
+        "What each press did: UP moved, UP blocked (did not move). "
         "Stopped after 2 of 4 presses: a move was blocked."
     )
 
 
-def test_a_turn_does_not_stop_the_sequence() -> None:
+def test_a_turn_into_a_wall_stops_the_sequence() -> None:
+    # The grid world, like Red, only turns the player when the way is blocked.
     emu, _, controller = setup(stop_on_blocked=True)
     run(controller, emu, *["DOWN"] * 3)  # over the ledge to (2, 6), facing down
     _, report = run(controller, emu, "UP", "UP", "RIGHT")
-    assert [p.outcome for p in report.presses] == ["turned", "blocked"]
+    assert [p.outcome for p in report.presses] == ["blocked"]
+    assert report.stopped == "blocked"
 
 
 def test_open_loop_by_default() -> None:
